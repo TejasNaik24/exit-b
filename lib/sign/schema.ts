@@ -151,6 +151,13 @@ export function parseSign(json: unknown): Sign {
   const isHallway = (a: string, b: string) =>
     edges.some(({ from, to }) => (from === a && to === b) || (from === b && to === a));
 
+  for (const { id, kind, needsStairs } of rest.nodes) {
+    const count = new Set(edges.filter((e) => e.from === id || e.to === id).map((e) => (e.from === id ? e.to : e.from))).size;
+    if (count > 1 && (kind === "stairs" || (kind === "exit" && needsStairs !== false))) {
+      warnings.push(`${quote(id)} (${kind}) joins ${count} hallways, so routes without stairs can't go past it`);
+    }
+  }
+
   const sign: Sign = {
     ...rest,
     edges,

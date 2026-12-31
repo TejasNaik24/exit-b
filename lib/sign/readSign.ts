@@ -42,7 +42,7 @@ export type CreateFn = (request: {
   system_instruction: string;
   input: (ImageInput | TextInput)[];
   response_format: { type: "text"; mime_type: "application/json"; schema: Record<string, unknown> };
-}) => Promise<{ status?: string; output_text?: string }>;
+}) => Promise<{ status?: string; output_text?: string; continuation_ids?: string[] }>;
 
 /** The model has no quota left for now. Trying again soon won't help. */
 export class QuotaExceededError extends Error {
@@ -71,6 +71,12 @@ const callGemini: CreateFn = (request) =>
     timeout_ms: TIMEOUT_MS,
   });
 
+/** For a long answer the SDK makes several requests, and wraps an error from any but the first. */
+function unwrap(error: unknown): unknown {
+  const { status, cause } = error as { status?: number; cause?: unknown };
+  return status === undefined && cause instanceof Error ? cause : error;
+}
+
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 type ApiErrorLike = {
@@ -98,7 +104,7 @@ export async function readSign(
     create?: CreateFn;
     sleep?: (ms: number) => Promise<void>;
   } = {},
-): Promise<{ sign: Sign; ms: number; calls: number }> {
+): Promise<{ sign: Sign; raw: unknown; ms: number; calls: number }> {
   const { resolution = "high", create = callGemini, sleep = pause } = options;
   const image: ImageInput = {
     type: "image",
@@ -122,8 +128,10 @@ export async function readSign(
           response_format: { type: "text", mime_type: "application/json", schema: signJsonSchema },
         });
         ms += performance.now() - start;
+        calls += Math.max(0, (answer.continuation_ids?.length ?? 1) - 1);
         return answer;
-      } catch (error) {
+      } catch (thrown) {
+        const error = unwrap(thrown);
         const { status, headers } = error as ApiErrorLike;
         if (isDailyLimit(error as ApiErrorLike)) {
           throw new QuotaExceededError(`${model} has reached its daily limit`);
@@ -144,7 +152,8 @@ export async function readSign(
     const { status, output_text: text = "" } = await ask(request);
     try {
       if (status !== "completed") throw new Error(`The answer was not finished (status: ${status})`);
-      return { sign: parseSign(JSON.parse(text)), ms: Math.round(ms), calls };
+      const raw: unknown = JSON.parse(text);
+      return { sign: parseSign(raw), raw, ms: Math.round(ms), calls };
     } catch (error) {
       const problem = (error as Error).message;
       if (attempt === 2) throw new SignReadError(`Unusable reading, twice. ${problem}`, text);

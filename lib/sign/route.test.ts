@@ -220,14 +220,14 @@ describe("blocked hallways", () => {
 describe("directions", () => {
   test("counts doors and side hallways on each side", () => {
     expect(findRoute(floor, SIZE)?.text).toBe(
-      "Go left. Pass 2 doors on your right and 1 side hallway on your left. " +
+      "Go left. Pass 2 doors on your right, 1 side hallway on your left and 1 side hallway on your right. " +
         "You're at the exit, Stair A. Take the stairs.",
     );
   });
 
   test("counts a side hallway once when the reading lists it twice", () => {
     const edges = [...floor.edges, { from: "F", to: "J1" }, { from: "J1", to: "F" }];
-    expect(findRoute(testSign({ edges }), SIZE)?.steps[0].hallways).toEqual({ left: 1, right: 0 });
+    expect(findRoute(testSign({ edges }), SIZE)?.steps[0].hallways).toEqual({ left: 1, right: 1 });
   });
 
   test("a mirrored floor gives mirrored directions", () => {
@@ -238,7 +238,7 @@ describe("directions", () => {
       doors: floor.doors.map((door) => ({ ...door, point: flip(door.point) })),
     });
     expect(findRoute(mirrored, SIZE)?.text).toMatch(
-      /^Go right\. Pass 2 doors on your left and 1 side hallway on your right\./,
+      /^Go right\. Pass 2 doors on your left, 1 side hallway on your left and 1 side hallway on your right\./,
     );
   });
 
@@ -266,8 +266,7 @@ describe("directions", () => {
 
   test("says so when the person is already at the exit", () => {
     const route = findRoute(testSign({ youAreHere: [105, 402], ...NO_PRINTED }), SIZE);
-    expect(route?.nodeIds).toEqual([START_ID]);
-    expect(route?.destination.id).toBe("C");
+    expect(route?.nodeIds).toEqual([START_ID, "C"]);
     expect(route?.text).toBe("You're at the exit, Ramp.");
   });
 
@@ -287,7 +286,7 @@ describe("directions", () => {
     const doors = [...floor.doors, { point: [501, 480] as [number, number], label: null, edge: null }];
     const route = findRoute(testSign({ doors }), SIZE);
     expect(route?.steps[0].doors).toBeNull();
-    expect(route?.text).toMatch(/^Go left\. Pass 1 side hallway on your left\./);
+    expect(route?.text).toMatch(/^Go left\. Pass 1 side hallway on your left and 1 side hallway on your right\./);
   });
 
   test("a door on the centre line elsewhere doesn't matter", () => {
@@ -299,5 +298,261 @@ describe("directions", () => {
     const route = findRoute(testSign({ dropped: { doors: 1, printedRoutes: [] } }), SIZE);
     expect(route?.steps.every((step) => step.doors === null)).toBe(true);
     expect(route?.text).not.toMatch(/door/);
+  });
+});
+
+type Kind = Sign["nodes"][number]["kind"];
+type PrintedRoutes = Sign["printedRoutes"];
+
+// A floor from short lists: nodes as [id, y, x, kind, needsStairs], hallways as "from-to".
+function floorOf(
+  youAreHere: [number, number],
+  nodes: [string, number, number, Kind, (boolean | null)?][],
+  edges: string[],
+  changes: Partial<Sign> = {},
+): Sign {
+  return testSign({
+    youAreHere,
+    nodes: nodes.map(([id, y, x, kind, needsStairs = null]) => ({ id, point: [y, x], kind, label: null, needsStairs })),
+    edges: edges.map((edge) => ({ from: edge.split("-")[0], to: edge.split("-")[1] })),
+    doors: [],
+    printedRoutes: [],
+    ...changes,
+  });
+}
+
+describe("standing beside an exit", () => {
+  const besideA = testSign({ youAreHere: [500, 105] });
+
+  test("goes to it, and gives a pair that can be blocked", () => {
+    const route = findRoute(besideA, SIZE);
+    expect(route?.nodeIds).toEqual([START_ID, "A"]);
+    expect(route?.text).toBe("You're at the exit, Stair A. Take the stairs.");
+  });
+
+  test("is never sent to it once it's blocked", () => {
+    // The sign's own second route, to B, comes before the closer ramp at C.
+    expect(findRoute(besideA, SIZE, { blockedEdges: [[START_ID, "A"]] })?.destination.id).toBe("B");
+    expect(
+      findRoute(besideA, SIZE, { blockedEdges: [[START_ID, "A"]], ignorePrinted: true })?.destination.id,
+    ).toBe("C");
+    expect(findRoute(besideA, SIZE, { blockedEdges: [["J1", "A"]] })).toBeNull();
+  });
+
+  test("is sent the other way when a blocked stair door opens off the hallway", () => {
+    const sign = floorOf(
+      [470, 500],
+      [["J0", 500, 200, "deadend"], ["J1", 500, 505, "junction"], ["S", 460, 505, "exit", true], ["X", 500, 900, "exit", true]],
+      ["J0-J1", "J1-X", "J1-S"],
+    );
+    expect(findRoute(sign, SIZE)?.destination.id).toBe("S");
+    expect(findRoute(sign, SIZE, { blockedEdges: [["J1", "S"]] })?.destination.id).toBe("X");
+  });
+});
+
+describe("standing at something in the middle of a hallway", () => {
+  // West is a dead end or a stair exit, east is a step-free exit, and the person is right at M.
+  const at = (kind: Kind, needsStairs: boolean | null = null, changes: Partial<Sign> = {}) =>
+    floorOf(
+      [495, 498],
+      [["W", 500, 200, "deadend"], ["M", 500, 500, kind, needsStairs], ["X", 500, 900, "exit", false]],
+      ["W-M", "M-X"],
+      changes,
+    );
+
+  test("can leave an elevator in either direction", () => {
+    expect(findRoute(at("elevator"), SIZE)).toMatchObject({ nodeIds: [START_ID, "X"], text: "Go right. You're at the exit." });
+    expect(findRoute(at("elevator"), SIZE, { blockedEdges: [[START_ID, "X"]] })).toBeNull();
+  });
+
+  test("can leave the stairs in either direction without using them", () => {
+    expect(findRoute(at("stairs"), SIZE, { noStairs: true })?.nodeIds).toEqual([START_ID, "X"]);
+    expect(findRoute(at("exit", true), SIZE, { noStairs: true })?.nodeIds).toEqual([START_ID, "X"]);
+  });
+
+  test("takes the exit right there, or either direction once it's blocked", () => {
+    expect(findRoute(at("exit"), SIZE)?.nodeIds).toEqual([START_ID, "M"]);
+    expect(findRoute(at("exit"), SIZE, { blockedEdges: [[START_ID, "M"]] })?.nodeIds).toEqual([START_ID, "X"]);
+  });
+
+  test("a printed route from there works too", () => {
+    const printedRoutes: PrintedRoutes = [{ label: "primary", nodeIds: ["W", "M", "X"] }];
+    expect(findRoute(at("elevator", null, { printedRoutes }), SIZE)).toMatchObject({
+      source: "printed",
+      nodeIds: [START_ID, "X"],
+    });
+  });
+
+  test("a printed route that runs through an exit ends there", () => {
+    const printedRoutes: PrintedRoutes = [{ label: "primary", nodeIds: ["W", "M", "X"] }];
+    const sign = at("exit", null, { printedRoutes });
+    expect(findRoute(testSign({ ...sign, youAreHere: [500, 300] }), SIZE)?.nodeIds).toEqual([START_ID, "M"]);
+    expect(findRoute(sign, SIZE)?.nodeIds).toEqual([START_ID, "M"]);
+    expect(findRoute(sign, SIZE, { blockedEdges: [[START_ID, "M"]] })?.nodeIds).toEqual([START_ID, "X"]);
+  });
+
+  test("START_ID next to itself is not a hallway", () => {
+    expect(() => findRoute(at("elevator"), SIZE, { blockedEdges: [[START_ID, "M"]] })).toThrow(/M/);
+  });
+});
+
+describe("hallways the person must not take by mistake", () => {
+  // C (stairs) is up the first hallway on the right. D (no stairs) is up the second.
+  const twoRights = floorOf(
+    [500, 700],
+    [["J2", 500, 900, "deadend"], ["J1", 500, 500, "junction"], ["K", 500, 200, "corner"], ["C", 100, 500, "exit", true], ["D", 100, 200, "exit", false]],
+    ["J2-J1", "J1-K", "J1-C", "K-D"],
+  );
+
+  test.each([
+    ["blocked", { blockedEdges: [["J1", "C"]] as [string, string][] }],
+    ["only stairs", { noStairs: true }],
+  ])("mentions a passed hallway to an exit that is %s", (_name, options) => {
+    expect(findRoute(twoRights, SIZE, options)?.text).toBe(
+      "Go left. Pass 1 side hallway on your right. Turn right. You're at the exit.",
+    );
+  });
+
+  test("mentions an exit door passed on the way", () => {
+    const nodes = twoRights.nodes.map((n) => (n.id === "C" ? { ...n, point: [440, 500] as [number, number] } : n));
+    expect(findRoute(testSign({ ...twoRights, nodes }), SIZE, { noStairs: true })?.text).toBe(
+      "Go left. Pass 1 exit on your right. Turn right. You're at the exit.",
+    );
+  });
+
+  test.each([
+    ["right, when the other way is dead ahead", [500, 100], [200, 190], "right"],
+    ["left, when the other way is dead ahead", [500, 100], [800, 190], "left"],
+    ["right, when the fork is even", [650, 100], [350, 100], "right"],
+  ] as [string, [number, number], [number, number], string][])("at a fork, says to keep %s", (_name, f, a, side) => {
+    const sign = floorOf(
+      [500, 700],
+      [["J2", 500, 900, "deadend"], ["J1", 500, 500, "junction"], ["F", ...f, "deadend"], ["A", ...a, "exit"]],
+      ["J2-J1", "J1-F", "J1-A"],
+    );
+    expect(findRoute(sign, SIZE)?.text).toBe(`Go left. Keep ${side}. You're at the exit.`);
+  });
+});
+
+test("blocking one of two exit doors side by side leaves the other", () => {
+  const sign = floorOf(
+    [500, 700],
+    [["J2", 500, 900, "deadend"], ["J1", 500, 500, "junction"], ["A", 460, 487, "exit"], ["B", 460, 513, "exit"]],
+    ["J2-J1", "J1-A", "J1-B"],
+  );
+  expect(findRoute(sign, SIZE, { blockedEdges: [["J1", "A"]] })?.destination.id).toBe("B");
+  expect(findRoute(sign, SIZE, { blockedEdges: [["J1", "B"]] })?.destination.id).toBe("A");
+});
+
+describe("imperfect readings", () => {
+  // J0 to J2 is the same hallway as J0 to M to J2, read a second time in one piece.
+  const overlap = floorOf(
+    [500, 300],
+    [["J0", 500, 200, "deadend"], ["M", 500, 500, "junction"], ["J2", 500, 800, "junction"], ["B", 500, 950, "exit"], ["H", 900, 500, "deadend"]],
+    ["J0-M", "M-J2", "J2-B", "M-H", "J0-J2"],
+  );
+
+  test("a hallway read twice at different lengths doesn't get around a block", () => {
+    expect(findRoute(overlap, SIZE, { blockedEdges: [["M", "J2"]] })).toBeNull();
+    expect(findRoute(overlap, SIZE, { blockedEdges: [["J0", "J2"]] })).toBeNull();
+  });
+
+  test("a hallway read twice at different lengths isn't counted as a side hallway", () => {
+    const route = findRoute(overlap, SIZE);
+    expect(route?.nodeIds).toEqual([START_ID, "M", "J2", "B"]);
+    expect(route?.text).toBe("Go right. Pass 1 side hallway on your right. You're at the exit.");
+  });
+
+  test("a printed route can use the long version of a hallway read twice", () => {
+    const sign = testSign({ ...overlap, printedRoutes: [{ label: "primary", nodeIds: ["J0", "J2", "B"] }] });
+    expect(findRoute(sign, SIZE)).toMatchObject({ source: "printed", nodeIds: [START_ID, "M", "J2", "B"] });
+  });
+
+  describe("a hallway read twice with an elevator in the middle", () => {
+    // Nobody walks through the elevator, but the long version of the hallway passes in front of it.
+    const pastElevator = floorOf(
+      [500, 300],
+      [["J0", 500, 200, "junction"], ["EL", 500, 500, "elevator"], ["J2", 500, 800, "junction"], ["B", 500, 950, "exit"], ["S", 900, 200, "exit"], ["N", 100, 200, "deadend"]],
+      ["J0-EL", "EL-J2", "J0-J2", "J2-B", "J0-S", "J0-N"],
+    );
+
+    test("can be walked past, unless either version is blocked", () => {
+      expect(findRoute(pastElevator, SIZE, { blockedEdges: [["J0", "S"]] })?.text).toBe("Go right. You're at the exit.");
+      for (const block of [["EL", "J2"], ["J0", "EL"], ["J0", "J2"]] as [string, string][]) {
+        expect(findRoute(pastElevator, SIZE, { blockedEdges: [["J0", "S"], block] })).toBeNull();
+      }
+    });
+
+    test("one blocked side blocks both versions of it", () => {
+      const noSouth: [string, string] = ["J0", "S"];
+      for (const id of ["J2", "EL"]) {
+        expect(findRoute(pastElevator, SIZE, { blockedEdges: [noSouth, [START_ID, id]] })).toBeNull();
+      }
+      expect(findRoute(pastElevator, SIZE, { blockedEdges: [noSouth, [START_ID, "J0"]] })?.destination.id).toBe("B");
+    });
+
+    test("counts as one side hallway", () => {
+      const sign = testSign({ ...pastElevator, youAreHere: [250, 200] });
+      expect(findRoute(sign, SIZE)?.text).toBe("Turn around. Pass 1 side hallway on your left. You're at the exit.");
+    });
+  });
+
+  test("a printed route that doubles back doesn't send anyone to and fro", () => {
+    const sign = testSign({ ...overlap, youAreHere: [500, 220], printedRoutes: [{ label: "primary", nodeIds: ["J0", "J2", "M", "J2", "B"] }] });
+    expect(findRoute(sign, SIZE)).toMatchObject({ source: "printed", nodeIds: [START_ID, "M", "J2", "B"] });
+  });
+
+  test("a short exit door off a junction read twice keeps its direction", () => {
+    // The door is straight ahead of J1. J1b was placed a little below it.
+    const sign = floorOf(
+      [500, 700],
+      [["J2", 500, 900, "deadend"], ["J1b", 524, 400, "junction"], ["J1", 496, 400, "junction"], ["A", 492, 377, "exit"], ["F", 800, 400, "deadend"]],
+      ["J2-J1b", "J1b-J1", "J1b-A", "J1-F"],
+    );
+    expect(findRoute(sign, SIZE)?.text).toBe("Go left. Pass 1 side hallway on your left. You're at the exit.");
+  });
+
+  test("a junction read as two close nodes doesn't add turns", () => {
+    const sign = floorOf(
+      [500, 550],
+      [["J2", 500, 700, "deadend"], ["J1b", 490, 401, "junction"], ["J1", 500, 400, "junction"], ["A", 500, 100, "exit"], ["F", 800, 400, "deadend"]],
+      ["J2-J1b", "J1b-J1", "J1-A", "J1-F"],
+    );
+    expect(findRoute(sign, SIZE)?.text).toBe("Go left. Pass 1 side hallway on your left. You're at the exit.");
+  });
+
+  test("returns null when the person is nowhere near a hallway", () => {
+    const sign = floorOf([850, 500], [["P", 200, 200, "deadend"], ["Q", 200, 800, "exit"]], ["P-Q"]);
+    expect(findRoute(sign, SIZE)).toBeNull();
+  });
+
+  const bend = (door: Sign["doors"][number]) =>
+    floorOf(
+      [500, 500],
+      [["J1", 500, 400, "deadend"], ["K", 500, 700, "corner"], ["N", 100, 700, "exit"]],
+      ["J1-K", "K-N"],
+      { doors: [door] },
+    );
+
+  test("gives no door number when a door could be on either side of a turn", () => {
+    const steps = findRoute(bend({ point: [470, 686], label: null, edge: null }), SIZE)?.steps;
+    expect(steps?.map((step) => step.doors)).toEqual([null, null, null]);
+  });
+
+  test("trusts the named hallway for a door near a turn", () => {
+    const steps = findRoute(bend({ point: [470, 686], label: null, edge: ["J1", "K"] }), SIZE)?.steps;
+    expect(steps?.[0].doors).toEqual({ left: 1, right: 0 });
+    expect(steps?.[1].doors).toEqual({ left: 0, right: 0 });
+  });
+
+  test("gives no door number when a door is far from every hallway", () => {
+    const route = findRoute(bend({ point: [800, 600], label: null, edge: null }), SIZE);
+    expect(route?.steps[0].doors).toBeNull();
+  });
+
+  test("still counts a door next to a junction the person walks straight past", () => {
+    const doors = [{ point: [470, 402] as [number, number], label: null, edge: null }];
+    const sign = testSign({ ...floor, doors, edges: floor.edges.filter((e) => e.to !== "C" && e.to !== "F") });
+    expect(findRoute(sign, SIZE)?.steps[0].doors).toEqual({ left: 0, right: 1 });
   });
 });

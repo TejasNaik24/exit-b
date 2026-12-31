@@ -5,7 +5,8 @@ import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { MissingKeyError } from "../../lib/gemini";
 import { QuotaExceededError } from "../../lib/sign/readSign";
-import { SIZE, testSign } from "../../lib/sign/testFloor";
+import { parseSign } from "../../lib/sign/schema";
+import { SIZE, testReading } from "../../lib/sign/testFloor";
 import { cacheKey, runSigns, type RunOptions } from "./run";
 
 let root: string;
@@ -13,8 +14,8 @@ let options: RunOptions;
 let calls: string[];
 let waits: number[];
 
-const answer = async () => ({ sign: testSign(), ms: 1500, calls: 1 });
-const deps = (read: (model: string) => ReturnType<typeof answer> = answer) => ({
+const answer = async (raw: unknown = testReading()) => ({ sign: parseSign(raw), raw, ms: 1500, calls: 1 });
+const deps = (read: (model: string) => ReturnType<typeof answer> = () => answer()) => ({
   read: async (_photo: unknown, model: string) => {
     calls.push(model);
     return read(model);
@@ -53,7 +54,7 @@ describe("runSigns", () => {
       ["two.jpg", "model-b", true],
     ]);
     const saved = JSON.parse(readFileSync(join(options.resultsDir, "one.jpg/model-a.high.json"), "utf8"));
-    expect(saved.sign.floorLabel).toBe("Level 2");
+    expect(saved.reading).toEqual(testReading());
     expect(existsSync(join(options.resultsDir, "one.jpg/model-a.high.overlay.jpg"))).toBe(true);
     expect(existsSync(join(options.resultsDir, "index.html"))).toBe(true);
   });
@@ -71,6 +72,13 @@ describe("runSigns", () => {
     expect(calls).toEqual([]);
     expect(waits).toEqual([]);
     expect(results.every((r) => r.ok && r.cached && r.seconds === 1.5)).toBe(true);
+  });
+
+  test("checks saved readings again, so later fixes to our code reach them for free", async () => {
+    const badDoor = { ...testReading(), doors: [{ label: "201" }] };
+    await runSigns(options, deps(() => answer(badDoor)));
+    const [first] = await runSigns(options, deps());
+    expect(first).toMatchObject({ ok: true, cached: true, sign: { warnings: [expect.stringContaining("201")] } });
   });
 
   test("skips a model that hit its limit and finishes the others", async () => {
@@ -105,8 +113,8 @@ describe("runSigns", () => {
   });
 
   test("handles a photo with no map in it", async () => {
-    const sign = testSign({ isEvacuationMap: false, youAreHere: null, mapCorners: null, nodes: [], edges: [], doors: [], printedRoutes: [] });
-    const results = await runSigns(options, deps(async () => ({ sign, ms: 900, calls: 1 })));
+    const nothing = testReading({ isEvacuationMap: false, youAreHere: null, mapCorners: null, nodes: [], edges: [], doors: [], printedRoutes: [] });
+    const results = await runSigns(options, deps(() => answer(nothing)));
     expect(results.every((r) => r.ok && r.green === null)).toBe(true);
   });
 

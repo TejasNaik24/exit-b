@@ -14,11 +14,17 @@ export type RouteOptions = {
   ignorePrinted?: boolean;
 };
 
+type Sides = { left: number; right: number };
+
 export type Step = {
-  turn: "straight" | "left" | "right" | "around" | "arrive";
+  /** keep-left and keep-right are for forks, where more than one way is roughly straight ahead. */
+  turn: "straight" | "left" | "right" | "around" | "keep-left" | "keep-right" | "arrive";
   /** null when the doors on this stretch can't be counted reliably. */
-  doors: { left: number; right: number } | null;
-  hallways: { left: number; right: number };
+  doors: Sides | null;
+  /** Side hallways walked past. */
+  hallways: Sides;
+  /** Exit doors walked past, so nobody takes a blocked one by mistake. */
+  exits: Sides;
   text: string;
 };
 
@@ -38,14 +44,23 @@ export type Route = {
 type XY = { x: number; y: number };
 type SignNode = Sign["nodes"][number];
 type Hallway = { a: string; b: string };
-type PlacedDoor = { hallway: Hallway; at: XY };
+/** `hallways` has more than one entry when the door could belong to any of them. */
+type PlacedDoor = { at: XY; hallways: Hallway[]; isFar: boolean };
+type Leg = { from: string; to: string; hallway: Hallway };
 
 // Shares of the photo's diagonal.
-const AT_NODE = 0.015; // Closer than this to a node counts as standing at it.
+const SAME_PLACE = 0.015; // Points closer than this are the same place, given how precisely Gemini points.
 const CENTRE_LINE = 0.005; // A door closer than this to the middle of the hallway has no clear side.
+const SHORT_BRANCH = 0.05; // A branch to an exit shorter than this looks like a door, not a hallway.
+const FAR_DOOR = 0.05; // A door further than this from its hallway was probably misread.
+const FAR_PERSON = 0.15; // Further than this from every hallway, the person's own hallway is missing.
+
+// Exits, stairs, elevators and refuges are places a hallway leads to, not places in the hallway.
+const IN_HALLWAY: ReadonlySet<NodeKind> = new Set(["junction", "corner", "deadend"]);
 
 const STRAIGHT_DEGREES = 30;
 const AROUND_DEGREES = 150;
+const SAME_WAY_DEGREES = 15; // Two hallways leaving a junction closer together than this are one, read twice.
 
 const minus = (p: XY, q: XY): XY => ({ x: p.x - q.x, y: p.y - q.y });
 const dot = (p: XY, q: XY) => p.x * q.x + p.y * q.y;
@@ -62,6 +77,9 @@ function project(p: XY, a: XY, b: XY) {
   return { point, distance: distance(p, point), beside: t >= 0 && t <= 1 };
 }
 
+/** Degrees to turn from one heading to another. Positive is right. */
+const degreesBetween = (from: XY, to: XY) => (Math.atan2(cross(from, to), dot(from, to)) * 180) / Math.PI;
+
 const joins = ({ a, b }: Hallway, p: string, q: string) => (a === p && b === q) || (a === q && b === p);
 
 export function findRoute(
@@ -74,53 +92,100 @@ export function findRoute(
   // 0-1000 is scaled separately for width and height, so distances and angles only make sense in pixels.
   const toPixels = ([y, x]: Point): XY => ({ x: (x / 1000) * size.width, y: (y / 1000) * size.height });
   const diagonal = Math.hypot(size.width, size.height);
+  const samePlace = SAME_PLACE * diagonal;
 
   const nodes = new Map<string, SignNode>(sign.nodes.map((node) => [node.id, node]));
   const position = new Map<string, XY>(sign.nodes.map((node) => [node.id, toPixels(node.point)]));
-  const hallways: Hallway[] = [];
-  for (const { from, to } of sign.edges) {
-    // Gemini may list the same hallway in both directions.
-    if (!hallways.some((hallway) => joins(hallway, from, to))) hallways.push({ a: from, b: to });
+  const isInHallway = (id: string) => IN_HALLWAY.has(nodes.get(id)!.kind);
+  const between = (p: string, q: string) => distance(position.get(p)!, position.get(q)!);
+
+  // Gemini may list one long hallway as well as the parts of it: J0-J2 next to J0-J1 and J1-J2.
+  // Splitting the long one keeps it from being a way around a block, or an extra side hallway.
+  const isListed = (p: string, q: string) => sign.edges.some(({ from, to }) => joins({ a: from, b: to }, p, q));
+  function split(from: string, to: string): string[] {
+    const along = sign.nodes
+      .filter(({ id }) => id !== from && id !== to && isInHallway(id))
+      .map(({ id }) => ({ id, ...project(position.get(id)!, position.get(from)!, position.get(to)!) }))
+      .map((node) => ({ ...node, walked: distance(node.point, position.get(from)!) }))
+      .filter(({ distance: away, walked }) => {
+        return away <= samePlace && walked > samePlace && between(from, to) - walked > samePlace;
+      });
+    const onIt = [from, to, ...along.map(({ id }) => id)];
+    const parts = along
+      .filter(({ id }) => onIt.some((other) => isListed(id, other)))
+      .sort((p, q) => p.walked - q.walked)
+      .map(({ id }) => id);
+    return [from, ...parts, to];
   }
+  const splits = sign.edges.map(({ from, to }) => split(from, to));
+  const partsOf = (p: string, q: string): string[] | null => {
+    const ids = splits.find((parts) => joins({ a: parts[0], b: parts[parts.length - 1] }, p, q));
+    if (!ids) return null;
+    return ids[0] === p ? ids : [...ids].reverse();
+  };
+
+  const hallways: Hallway[] = [];
   const findHallway = (p: string, q: string) => hallways.find((hallway) => joins(hallway, p, q));
-  const nearestHallway = (p: XY) =>
+  for (const ids of splits) {
+    for (let i = 1; i < ids.length; i++) {
+      if (!findHallway(ids[i - 1], ids[i])) hallways.push({ a: ids[i - 1], b: ids[i] });
+    }
+  }
+
+  // Gemini may also read one junction as two nodes side by side. Those share a group.
+  const group = new Map<string, string>(sign.nodes.map(({ id }) => [id, id]));
+  for (const { a, b } of hallways) {
+    if (!isInHallway(a) || !isInHallway(b) || between(a, b) > samePlace) continue;
+    const [keep, replace] = [group.get(a)!, group.get(b)!];
+    for (const [id, name] of group) if (name === replace) group.set(id, keep);
+  }
+  /** Where a node really is, for working out turns: halfway between the two if it was read twice. */
+  const centre = (id: string): XY => {
+    const members = sign.nodes.filter((node) => group.get(node.id) === group.get(id)).map((node) => position.get(node.id)!);
+    const sum = members.reduce((p, q) => ({ x: p.x + q.x, y: p.y + q.y }));
+    return { x: sum.x / members.length, y: sum.y / members.length };
+  };
+  const isSameHallway = (p: Hallway, q: Hallway) => {
+    if (p === q) return true;
+    const [a, b] = [group.get(p.a)!, group.get(p.b)!];
+    return a !== b && joins({ a, b }, group.get(q.a)!, group.get(q.b)!);
+  };
+
+  /** One runs along the other, as when a long hallway is listed as well as a part of it. */
+  const overlaps = (p: Hallway, q: Hallway) => {
+    const direction = ({ a, b }: Hallway) => minus(position.get(b)!, position.get(a)!);
+    const angle = Math.abs(degreesBetween(direction(p), direction(q)));
+    const liesOn = (part: Hallway, whole: Hallway) =>
+      between(part.a, part.b) > samePlace &&
+      [part.a, part.b].every((id) => {
+        return project(position.get(id)!, position.get(whole.a)!, position.get(whole.b)!).distance <= samePlace;
+      });
+    return isSameHallway(p, q) || (Math.min(angle, 180 - angle) < SAME_WAY_DEGREES && (liesOn(p, q) || liesOn(q, p)));
+  };
+
+  const measure = (p: XY) =>
     hallways
       .map((hallway) => ({ hallway, ...project(p, position.get(hallway.a)!, position.get(hallway.b)!) }))
-      .reduce((best, next) => (next.distance < best.distance ? next : best));
+      .sort((one, other) => one.distance - other.distance);
 
-  // Where the person stands: at a node, or part of the way along a hallway.
-  const nearest = nearestHallway(toPixels(sign.youAreHere));
+  // Where the person stands: at a node, or part of the way along a hallway. Junctions come first,
+  // because the way to an exit starts there. At any node they can leave by every hallway it has.
+  const nearest = measure(toPixels(sign.youAreHere))[0];
+  if (nearest.distance > FAR_PERSON * diagonal) return null;
   const startNode =
     [nearest.hallway.a, nearest.hallway.b]
       .map((id) => ({ id, away: distance(nearest.point, position.get(id)!) }))
-      .filter(({ away }) => away <= AT_NODE * diagonal)
-      .sort((p, q) => p.away - q.away)[0]?.id ?? null;
-  const startHallway = startNode ? null : nearest.hallway;
+      .filter(({ away }) => away <= samePlace)
+      .sort((p, q) => Number(isInHallway(q.id)) - Number(isInHallway(p.id)) || p.away - q.away)[0]?.id ?? null;
+  // More than one if the hallway was read twice.
+  const startHallways = startNode
+    ? []
+    : measure(nearest.point)
+        .filter(({ hallway, distance: away }) => away <= samePlace && overlaps(hallway, nearest.hallway))
+        .map(({ hallway }) => hallway);
+  const startHallwayTo = (id: string) => startHallways.find(({ a, b }) => a === id || b === id);
   position.set(START_ID, startNode ? position.get(startNode)! : nearest.point);
   const realId = (id: string) => (id === START_ID && startNode ? startNode : id);
-
-  // Blocks. One that matches nothing is a mistake by the caller, and must not pass silently.
-  const blocked = new Set<Hallway>();
-  const blockedSides = new Set<string>();
-  for (const [p, q] of blockedEdges) {
-    const [from, to] = [realId(p), realId(q)];
-    const hallway = findHallway(from, to);
-    const side = from === START_ID ? to : to === START_ID ? from : null;
-    if (hallway) blocked.add(hallway);
-    else if (side && startHallway && (startHallway.a === side || startHallway.b === side)) blockedSides.add(side);
-    else throw new Error(`Can't block "${p}" to "${q}": there is no hallway between them`);
-  }
-
-  const canWalk = (from: string, to: string): boolean => {
-    if (from === START_ID && startHallway) {
-      const isEnd = startHallway.a === to || startHallway.b === to;
-      return isEnd && !blocked.has(startHallway) && !blockedSides.has(to);
-    }
-    const hallway = findHallway(realId(from), to);
-    if (!hallway || blocked.has(hallway)) return false;
-    // Walking the whole of the person's own hallway means passing both sides of them.
-    return hallway !== startHallway || blockedSides.size === 0;
-  };
 
   const needsNoStairs = (node: SignNode) => node.kind === "exit" && node.needsStairs === false;
   const canEnter = (id: string): boolean => {
@@ -137,11 +202,47 @@ export function findRoute(
     return node.kind === "exit" || (node.kind === "stairs" && printedEnds.has(id));
   };
 
+  // Blocks. One that matches nothing is a mistake by the caller, and must not pass silently.
+  const blocked = new Set<Hallway>();
+  const blockedSides = new Set<string>();
+  let isStartNodeBlocked = false;
+  for (const [p, q] of blockedEdges) {
+    const [from, to] = [realId(p), realId(q)];
+    const side = from === START_ID ? to : to === START_ID ? from : null;
+    const parts = findHallway(from, to) ? [from, to] : partsOf(from, to);
+    if (from === to && from === startNode && isWayOut(from)) isStartNodeBlocked = true;
+    else if (side && startHallwayTo(side)) blockedSides.add(side);
+    else if (parts) {
+      for (let i = 1; i < parts.length; i++) {
+        const hallway = findHallway(parts[i - 1], parts[i])!;
+        for (const other of hallways) if (overlaps(hallway, other)) blocked.add(other);
+      }
+    } else throw new Error(`Can't block "${p}" to "${q}": there is no hallway between them`);
+  }
+
+  const canWalk = (from: string, to: string): boolean => {
+    // Already at an exit: it's one step away, unless it or every hallway around it is blocked.
+    if (to === startNode) {
+      const around = hallways.filter(({ a, b }) => a === to || b === to);
+      return from === START_ID && isWayOut(to) && !isStartNodeBlocked && around.some((hallway) => !blocked.has(hallway));
+    }
+    if (from === START_ID && !startNode) {
+      const hallway = startHallwayTo(to);
+      const toward = (id: string) => minus(position.get(id)!, position.get(START_ID)!);
+      const isBlockedSide = [...blockedSides].some((side) => dot(toward(side), toward(to)) > 0);
+      return hallway !== undefined && !blocked.has(hallway) && !isBlockedSide;
+    }
+    const hallway = findHallway(realId(from), to);
+    if (!hallway || blocked.has(hallway)) return false;
+    // Walking the whole of the person's own hallway means passing both sides of them.
+    return blockedSides.size === 0 || !startHallways.includes(hallway);
+  };
+
   /** Dijkstra from the person to the closest node that `isTarget`. The result begins with START_ID. */
   function walkToNearest(isTarget: (id: string) => boolean): string[] | null {
     const best = new Map<string, { length: number; path: string[] }>();
     const done = new Set<string>();
-    best.set(startNode ?? START_ID, { length: 0, path: [START_ID] });
+    best.set(START_ID, { length: 0, path: [START_ID] });
     for (;;) {
       let current: string | null = null;
       for (const [id, { length }] of best) {
@@ -155,7 +256,7 @@ export function findRoute(
       if (path.length > 1 && nodes.get(current)!.kind === "exit") continue;
       for (const id of nodes.keys()) {
         if (done.has(id) || !canWalk(current, id) || !canEnter(id)) continue;
-        const next = length + distance(position.get(current)!, position.get(id)!);
+        const next = length + between(current, id);
         if (next < (best.get(id)?.length ?? Infinity)) best.set(id, { length: next, path: [...path, id] });
       }
     }
@@ -170,8 +271,12 @@ export function findRoute(
     let joinAt = -1;
     if (startNode) joinAt = ids.lastIndexOf(startNode);
     if (joinAt >= 0) path = [START_ID];
-    if (startHallway) {
-      const onRoute = ids.findLastIndex((id, i) => i > 0 && joins(startHallway, ids[i - 1], id));
+    const isAtExit = startNode && nodes.get(startNode)!.kind === "exit" && canWalk(START_ID, startNode);
+    if (startNode && joinAt >= 0 && (isAtExit || joinAt === ids.length - 1)) return canWalk(START_ID, startNode) ? [START_ID, startNode] : null;
+    if (!startNode) {
+      const onRoute = ids.findLastIndex((id, i) => {
+        return i > 0 && startHallways.some((hallway) => joins(hallway, ids[i - 1], id));
+      });
       if (onRoute > 0) {
         joinAt = onRoute;
         path = canWalk(START_ID, ids[onRoute]) && canEnter(ids[onRoute]) ? [START_ID, ids[onRoute]] : null;
@@ -186,16 +291,24 @@ export function findRoute(
 
     // Only what is still ahead matters. A block or gap behind the person changes nothing.
     for (let i = joinAt + 1; i < ids.length; i++) {
-      if (!canWalk(ids[i - 1], ids[i]) || !canEnter(ids[i])) return null;
+      if (!canWalk(path[path.length - 1], ids[i]) || !canEnter(ids[i])) return null;
+      // A drawn line can double back on itself. Nobody needs to walk that part.
+      const visited = path.indexOf(ids[i]);
+      if (visited >= 0) path.length = visited;
       path.push(ids[i]);
     }
-    return path;
+    // A drawn line can run past an exit. The first one reached is the way out.
+    const exitAt = path.findIndex((id, i) => i > 0 && nodes.get(id)!.kind === "exit");
+    return exitAt > 0 ? path.slice(0, exitAt + 1) : path;
   }
 
   let found: { path: string[]; printed: Sign["printedRoutes"][number] | null } | null = null;
   if (!ignorePrinted) {
     for (const printed of sign.printedRoutes) {
-      const path = followPrinted(printed.nodeIds);
+      const ids = printed.nodeIds.flatMap((id, i) => {
+        return i === 0 ? [id] : (partsOf(printed.nodeIds[i - 1], id)?.slice(1) ?? [id]);
+      });
+      const path = followPrinted(ids);
       if (path) {
         found = { path, printed };
         break;
@@ -211,83 +324,130 @@ export function findRoute(
   const { path, printed } = found;
   const end = nodes.get(realId(path[path.length - 1]))!;
 
-  // A door belongs to the hallway Gemini named only if it really sits beside it.
-  const doors: PlacedDoor[] = sign.doors.map((door) => {
-    const at = toPixels(door.point);
-    const closest = nearestHallway(at);
-    const named = door.edge && findHallway(...door.edge);
-    if (!named) return { hallway: closest.hallway, at };
-    const toNamed = project(at, position.get(named.a)!, position.get(named.b)!);
-    const isBesideNamed = toNamed.beside && toNamed.distance <= closest.distance + AT_NODE * diagonal;
-    return { hallway: isBesideNamed ? named : closest.hallway, at };
-  });
-
-  /** Doors passed between two neighbouring points of the path, or null if any has no clear side. */
-  function doorsBetween(from: string, to: string): { left: number; right: number } | null {
-    if (sign.dropped.doors > 0) return null;
-    const hallway = from === START_ID && startHallway ? startHallway : findHallway(realId(from), to);
-    const start = position.get(from)!;
-    const along = minus(position.get(to)!, start);
-    const length = Math.hypot(along.x, along.y);
-    const count = { left: 0, right: 0 };
-    for (const door of doors) {
-      const offset = minus(door.at, start);
-      const isBehind = from === START_ID && dot(along, offset) <= 0;
-      if (door.hallway !== hallway || isBehind) continue;
-      const toTheRight = length === 0 ? 0 : cross(along, offset) / length;
-      if (Math.abs(toTheRight) < CENTRE_LINE * diagonal) return null;
-      count[toTheRight > 0 ? "right" : "left"]++;
-    }
-    return count;
+  // Two IDs in the same place are one stop, so a junction read twice doesn't add a turn.
+  const stops: string[][] = [[path[0]]];
+  for (let i = 1; i < path.length; i++) {
+    const [from, to] = [path[i - 1], path[i]];
+    const isJunctionReadTwice = group.get(realId(from)) === group.get(to);
+    const isTiny = between(from, to) <= samePlace && i < path.length - 1;
+    if (isJunctionReadTwice || isTiny) stops[stops.length - 1].push(to);
+    else stops.push([to]);
   }
+  const placeOf = (id: string) => (id === START_ID && !startNode ? position.get(id)! : centre(realId(id)));
+  const hallwayOf = (from: string, to: string) =>
+    from === START_ID && !startNode ? startHallwayTo(to)! : findHallway(realId(from), to)!;
+  const insideStop = (ids: string[]) => ids.slice(1).map((id, i) => hallwayOf(ids[i], id));
 
-  /** Hallways that branch off a node the person walks straight past. */
-  function hallwaysAt(id: string, cameFrom: string, goingTo: string, heading: XY) {
-    const count = { left: 0, right: 0 };
-    for (const { a, b } of hallways) {
-      if (a !== id && b !== id) continue;
-      const other = a === id ? b : a;
-      const isOwnHallway =
-        cameFrom === START_ID && startHallway ? joins(startHallway, id, other) : other === realId(cameFrom);
-      if (isOwnHallway || other === goingTo) continue;
-      if (!["junction", "corner", "deadend"].includes(nodes.get(other)!.kind)) continue;
-      const side = cross(heading, minus(position.get(other)!, position.get(id)!));
-      count[side > 0 ? "right" : "left"]++;
-    }
-    return count;
+  /** What leads away from a stop, apart from the way the person came and the way they are going. */
+  function branchesAt(stop: string[], came: Hallway, going: Hallway, heading: XY, turn: number) {
+    const here = new Set(stop.map((id) => group.get(realId(id))));
+    const found = hallways.flatMap((hallway) => {
+      const isHere = [hallway.a, hallway.b].map((id) => here.has(group.get(id)));
+      if (isHere[0] === isHere[1] || isSameHallway(hallway, came) || isSameHallway(hallway, going)) return [];
+      const [near, far] = isHere[0] ? [hallway.a, hallway.b] : [hallway.b, hallway.a];
+      const { kind } = nodes.get(far)!;
+      const isHallway = isInHallway(far) || between(near, far) > SHORT_BRANCH * diagonal;
+      if (!isHallway && kind !== "exit") return [];
+      return [{ isHallway, degrees: degreesBetween(heading, minus(placeOf(far), placeOf(near))) }];
+    });
+    const isSameWay = (p: number, q: number) => Math.abs(((p - q + 540) % 360) - 180) < SAME_WAY_DEGREES;
+    const taken = [turn, 180];
+    return found
+      .sort((p, q) => Number(q.isHallway) - Number(p.isHallway))
+      .filter(({ degrees }) => {
+        const isNew = !taken.some((other) => isSameWay(degrees, other));
+        if (isNew) taken.push(degrees);
+        return isNew;
+      });
   }
 
   const steps: Step[] = [];
+  const walks: { legs: Leg[]; insideStops: Hallway[] }[] = []; // One for each step.
   let heading: XY = { x: 0, y: -1 }; // Facing the sign, so the top of the map is straight ahead.
-  for (let i = 1; i < path.length; i++) {
-    const [from, to] = [path[i - 1], path[i]];
-    const along = minus(position.get(to)!, position.get(from)!);
-    const hasLength = along.x !== 0 || along.y !== 0;
-    const degrees = hasLength ? (Math.atan2(cross(heading, along), dot(heading, along)) * 180) / Math.PI : 0;
-    const turn =
-      Math.abs(degrees) < STRAIGHT_DEGREES ? "straight"
-      : Math.abs(degrees) > AROUND_DEGREES ? "around"
-      : degrees > 0 ? "right"
-      : "left";
-    const doorsHere = doorsBetween(from, to);
-    const last = steps[steps.length - 1];
-    if (last && turn === "straight") {
-      const passed = hallwaysAt(from, path[i - 2], to, heading);
-      last.hallways.left += passed.left;
-      last.hallways.right += passed.right;
-      last.doors = last.doors && doorsHere && {
-        left: last.doors.left + doorsHere.left,
-        right: last.doors.right + doorsHere.right,
-      };
+  const isAlreadyThere = stops.length === 2 && between(START_ID, end.id) <= samePlace;
+  for (let i = 1; i < stops.length && !isAlreadyThere; i++) {
+    const from = stops[i - 1][stops[i - 1].length - 1];
+    const to = stops[i][0];
+    const leg: Leg = { from, to, hallway: hallwayOf(from, to) };
+    const along = minus(placeOf(to), placeOf(from));
+    const degrees = degreesBetween(heading, along);
+    const isStraight = Math.abs(degrees) < STRAIGHT_DEGREES;
+    const insideStops = [...insideStop(stops[i - 1]), ...insideStop(stops[i])];
+    const lastWalk = walks[walks.length - 1];
+    const branches = lastWalk
+      ? branchesAt(stops[i - 1], lastWalk.legs[lastWalk.legs.length - 1].hallway, leg.hallway, heading, degrees)
+      : [];
+    const rivals = branches.filter((branch) => branch.isHallway && Math.abs(branch.degrees) < STRAIGHT_DEGREES);
+
+    if (lastWalk && isStraight && rivals.length === 0) {
+      const { hallways: passed, exits } = steps[steps.length - 1];
+      for (const branch of branches) (branch.isHallway ? passed : exits)[branch.degrees > 0 ? "right" : "left"]++;
+      lastWalk.legs.push(leg);
+      lastWalk.insideStops.push(...insideStops);
     } else {
-      steps.push({ turn, doors: doorsHere, hallways: { left: 0, right: 0 }, text: "" });
+      let turn: Step["turn"] = degrees > 0 ? "right" : "left";
+      if (Math.abs(degrees) > AROUND_DEGREES) turn = "around";
+      if (isStraight) {
+        turn = "straight";
+        if (rivals.length > 0 && rivals.every((rival) => rival.degrees < degrees)) turn = "keep-right";
+        if (rivals.length > 0 && rivals.every((rival) => rival.degrees > degrees)) turn = "keep-left";
+      }
+      steps.push({ turn, doors: null, hallways: { left: 0, right: 0 }, exits: { left: 0, right: 0 }, text: "" });
+      walks.push({ legs: [leg], insideStops });
     }
-    if (hasLength) heading = along;
+    heading = along;
   }
+
+  // A door belongs to the hallway Gemini named if it really sits beside it. If not, it goes by
+  // position, and may have more than one candidate near a corner.
+  const doors: PlacedDoor[] = sign.doors.map((door) => {
+    const at = toPixels(door.point);
+    const byDistance = measure(at);
+    const inReach = byDistance.filter((option) => option.distance <= byDistance[0].distance + samePlace);
+    const namedHallway = door.edge && findHallway(...door.edge);
+    const named = inReach.find((option) => option.hallway === namedHallway && option.beside);
+    const isFar = (named ?? byDistance[0]).distance > FAR_DOOR * diagonal;
+    return { at, hallways: (named ? [named] : inReach).map((option) => option.hallway), isFar };
+  });
+
+  type Passed = "left" | "right" | "no" | "unclear";
+  function passDoor({ at, isFar }: PlacedDoor, { from, to }: Leg): Passed {
+    if (isFar) return "unclear";
+    const start = position.get(from)!;
+    const along = minus(position.get(to)!, start);
+    const offset = minus(at, start);
+    if (from === START_ID && dot(along, offset) <= 0) return "no"; // Behind the person.
+    const toTheRight = cross(along, offset) / Math.hypot(along.x, along.y);
+    if (!(Math.abs(toTheRight) >= CENTRE_LINE * diagonal)) return "unclear";
+    return toTheRight > 0 ? "right" : "left";
+  }
+
+  /** Doors passed on one stretch, or null if any of them is in doubt. A wrong count is worse than none. */
+  function countDoors({ legs, insideStops }: (typeof walks)[number]): Sides | null {
+    if (sign.dropped.doors > 0) return null;
+    const count = { left: 0, right: 0 };
+    for (const door of doors) {
+      const answers = new Set(
+        door.hallways.map((hallway): Passed => {
+          const leg = legs.find((candidate) => candidate.hallway === hallway);
+          if (leg) return passDoor(door, leg);
+          return insideStops.includes(hallway) ? "unclear" : "no";
+        }),
+      );
+      const [answer] = answers;
+      if (answers.size > 1 || answer === "unclear") return null;
+      if (answer !== "no") count[answer]++;
+    }
+    return count;
+  }
+
   steps.forEach((step, i) => {
+    step.doors = countDoors(walks[i]);
     step.text = [turnText(step.turn, i === 0), passText(step)].filter(Boolean).join(" ");
   });
-  steps.push({ turn: "arrive", doors: null, hallways: { left: 0, right: 0 }, text: arriveText(end) });
+  steps.push({
+    turn: "arrive", doors: null, hallways: { left: 0, right: 0 }, exits: { left: 0, right: 0 }, text: arriveText(end),
+  });
 
   return {
     source: printed ? "printed" : "computed",
@@ -303,20 +463,23 @@ export function findRoute(
 function turnText(turn: Step["turn"], isFirst: boolean): string {
   if (turn === "around") return "Turn around.";
   if (turn === "straight") return "Go straight ahead.";
+  if (turn === "keep-left") return "Keep left.";
+  if (turn === "keep-right") return "Keep right.";
   return `${isFirst ? "Go" : "Turn"} ${turn}.`;
 }
 
-function passText({ doors, hallways }: Step): string {
+function passText({ doors, hallways, exits }: Step): string {
   const parts = [
     ...sides(doors ?? { left: 0, right: 0 }, "door"),
     ...sides(hallways, "side hallway"),
+    ...sides(exits, "exit"),
   ];
   if (parts.length === 0) return "";
   const last = parts.pop()!;
   return `Pass ${parts.length > 0 ? `${parts.join(", ")} and ${last}` : last}.`;
 }
 
-function sides(count: { left: number; right: number }, thing: string): string[] {
+function sides(count: Sides, thing: string): string[] {
   return (["left", "right"] as const)
     .filter((side) => count[side] > 0)
     .map((side) => `${count[side]} ${thing}${count[side] === 1 ? "" : "s"} on your ${side}`);

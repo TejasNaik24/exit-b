@@ -92,6 +92,11 @@ describe("parseSign", () => {
     expect(sign.warnings).toEqual([expect.stringMatching(/"F".*deadend/)]);
   });
 
+  test("warns when stairs sit in the middle of a hallway, because no-stairs routes can't pass them", () => {
+    const sign = parseSign({ ...floor, edges: [...floor.edges, { from: "A", to: "F" }] });
+    expect(sign.warnings).toEqual([expect.stringMatching(/"A".*2 hallways/)]);
+  });
+
   test("one bad door and one bad route don't cost the good ones", () => {
     const sign = parseSign({
       ...floor,

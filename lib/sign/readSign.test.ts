@@ -52,6 +52,7 @@ describe("readSign", () => {
     const { create, requests } = fakeGemini(good);
     const result = await read(create);
     expect(result).toMatchObject({ sign: { floorLabel: "Level 2", warnings: [] }, calls: 1, ms: 1000 });
+    expect(result).toMatchObject({ raw: testReading() });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
       model: "test-model",
@@ -138,6 +139,25 @@ describe("readSign", () => {
     const { create, requests } = fakeGemini(wrapped, good);
     expect(await read(create)).toBeInstanceOf(QuotaExceededError);
     expect(requests).toHaveLength(1);
+  });
+
+  // The SDK asks for the rest of a long answer by itself, and wraps any error it hits on the way.
+  const interrupted = (cause: Error) => Object.assign(new Error("Continuation interrupted"), { cause });
+
+  test("recognises a daily limit reached partway through a long answer", async () => {
+    const { create, requests } = fakeGemini(interrupted(apiError(429, "quota_exceeded")), good);
+    expect(await read(create)).toBeInstanceOf(QuotaExceededError);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("tries again after a 503 partway through a long answer", async () => {
+    const { create } = fakeGemini(interrupted(apiError(503, "service_unavailable")), good);
+    expect(await read(create)).toMatchObject({ calls: 2 });
+  });
+
+  test("counts the extra requests a long answer took", async () => {
+    const { create } = fakeGemini({ ...good, continuation_ids: ["a", "b", "c"] });
+    expect(await read(create)).toMatchObject({ calls: 3 });
   });
 
   test("treats a 429 that outlasts every wait as a limit", async () => {

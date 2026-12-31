@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { MissingKeyError } from "../../lib/gemini";
 import { QuotaExceededError, readerFingerprint, SignReadError, type readSign, type Resolution } from "../../lib/sign/readSign";
 import { findRoute } from "../../lib/sign/route";
-import type { Sign } from "../../lib/sign/schema";
+import { parseSign, type Sign } from "../../lib/sign/schema";
 import { drawOverlay } from "./overlay";
 import { isPhoto, preparePhoto, type Photo } from "./photo";
 import { buildPage, type Result } from "./report";
@@ -25,7 +25,16 @@ type Dependencies = {
   log: (line: string) => void;
 };
 
-type Saved = { key: string; model: string; resolution: Resolution; readAt: string; seconds: number; calls: number; sign: Sign };
+type Saved = {
+  key: string;
+  model: string;
+  resolution: Resolution;
+  readAt: string;
+  seconds: number;
+  calls: number;
+  /** Gemini's answer, unchanged. It is checked again on every run, so fixes to our code reach it for free. */
+  reading: unknown;
+};
 
 export function cacheKey(parts: { photo: Buffer; model: string; resolution: Resolution; fingerprint: string }): string {
   return createHash("sha256")
@@ -34,10 +43,10 @@ export function cacheKey(parts: { photo: Buffer; model: string; resolution: Reso
     .digest("hex");
 }
 
-async function load(file: string, key: string): Promise<Saved | null> {
+async function load(file: string, key: string): Promise<{ sign: Sign; seconds: number } | null> {
   try {
     const saved = JSON.parse(await readFile(file, "utf8")) as Saved;
-    return saved.key === key ? saved : null;
+    return saved.key === key ? { sign: parseSign(saved.reading), seconds: saved.seconds } : null;
   } catch {
     return null;
   }
@@ -80,19 +89,22 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
       // Keyed on the original photo, so a new version of sips or sharp doesn't spend quota again.
       const key = cacheKey({ photo: original, model, resolution, fingerprint: readerFingerprint });
       try {
-        let saved = await load(join(folder, `${name}.json`), key);
-        const cached = saved !== null;
-        if (!saved) {
+        let result = await load(join(folder, `${name}.json`), key);
+        const cached = result !== null;
+        if (!result) {
           const limit = outOfQuota.get(model);
           if (limit) throw new Error(`Skipped: ${limit}`);
           if (hasCalled) await sleep(delayMs);
           hasCalled = true;
           log(`${photo}: reading with ${model}...`);
-          const { sign, ms, calls } = await read({ data: prepared.data, mimeType: "image/jpeg" }, model, { resolution });
-          saved = { key, model, resolution, readAt: new Date().toISOString(), seconds: ms / 1000, calls, sign };
+          const { sign, raw, ms, calls } = await read({ data: prepared.data, mimeType: "image/jpeg" }, model, { resolution });
+          result = { sign, seconds: ms / 1000 };
+          const saved: Saved = {
+            key, model, resolution, readAt: new Date().toISOString(), seconds: result.seconds, calls, reading: raw,
+          };
           await writeFile(join(folder, `${name}.json`), JSON.stringify(saved, null, 2));
         }
-        const { sign, seconds } = saved;
+        const { sign, seconds } = result;
         const green = findRoute(sign, prepared, { ignorePrinted: true });
         await drawOverlay(join(folder, "photo.jpg"), prepared, sign, green, join(folder, `${name}.overlay.jpg`));
         log(`${photo}: ${model} ${cached ? "already saved" : `took ${seconds.toFixed(1)} s`}`);
