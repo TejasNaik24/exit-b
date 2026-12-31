@@ -1,0 +1,113 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { MissingKeyError } from "../../lib/gemini";
+import { QuotaExceededError, readerFingerprint, SignReadError, type readSign, type Resolution } from "../../lib/sign/readSign";
+import { findRoute } from "../../lib/sign/route";
+import type { Sign } from "../../lib/sign/schema";
+import { drawOverlay } from "./overlay";
+import { isPhoto, preparePhoto, type Photo } from "./photo";
+import { buildPage, type Result } from "./report";
+
+export type RunOptions = {
+  photosDir: string;
+  resultsDir: string;
+  models: string[];
+  only?: string;
+  delayMs: number;
+  resolution: Resolution;
+};
+
+type Dependencies = {
+  read: typeof readSign;
+  sleep: (ms: number) => Promise<void>;
+  log: (line: string) => void;
+};
+
+type Saved = { key: string; model: string; resolution: Resolution; readAt: string; seconds: number; calls: number; sign: Sign };
+
+export function cacheKey(parts: { photo: Buffer; model: string; resolution: Resolution; fingerprint: string }): string {
+  return createHash("sha256")
+    .update(JSON.stringify([parts.model, parts.resolution, parts.fingerprint]))
+    .update(parts.photo)
+    .digest("hex");
+}
+
+async function load(file: string, key: string): Promise<Saved | null> {
+  try {
+    const saved = JSON.parse(await readFile(file, "utf8")) as Saved;
+    return saved.key === key ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+async function findPhotos({ photosDir, only }: RunOptions): Promise<string[]> {
+  const photos = existsSync(photosDir) ? (await readdir(photosDir)).filter(isPhoto).sort() : [];
+  if (photos.length === 0) throw new Error(`No photos found. Put HEIC, JPEG, PNG or WebP photos in ${photosDir}`);
+  if (only === undefined) return photos;
+  if (!photos.includes(only)) throw new Error(`No photo called ${only}. Found: ${photos.join(", ")}`);
+  return [only];
+}
+
+/** Reads every photo with every model, saves what it finds, and builds results/index.html. */
+export async function runSigns(options: RunOptions, { read, sleep, log }: Dependencies): Promise<Result[]> {
+  const { photosDir, resultsDir, models, delayMs, resolution } = options;
+  const photos = await findPhotos(options);
+  const results: Result[] = [];
+  const outOfQuota = new Map<string, string>();
+  let hasCalled = false;
+
+  for (const photo of photos) {
+    const source = join(photosDir, photo);
+    const folder = join(resultsDir, photo);
+    let original: Buffer;
+    let prepared: Photo;
+    try {
+      await mkdir(folder, { recursive: true });
+      original = await readFile(source);
+      prepared = await preparePhoto(source, join(folder, "photo.jpg"));
+    } catch (error) {
+      const message = `Couldn't open this photo: ${(error as Error).message}`;
+      log(`${photo}: ${message}`);
+      results.push(...models.map((model): Result => ({ ok: false, photo, model, error: message })));
+      continue;
+    }
+
+    for (const model of models) {
+      const name = `${model.replace(/[^\w.-]/g, "_")}.${resolution}`;
+      // Keyed on the original photo, so a new version of sips or sharp doesn't spend quota again.
+      const key = cacheKey({ photo: original, model, resolution, fingerprint: readerFingerprint });
+      try {
+        let saved = await load(join(folder, `${name}.json`), key);
+        const cached = saved !== null;
+        if (!saved) {
+          const limit = outOfQuota.get(model);
+          if (limit) throw new Error(`Skipped: ${limit}`);
+          if (hasCalled) await sleep(delayMs);
+          hasCalled = true;
+          log(`${photo}: reading with ${model}...`);
+          const { sign, ms, calls } = await read({ data: prepared.data, mimeType: "image/jpeg" }, model, { resolution });
+          saved = { key, model, resolution, readAt: new Date().toISOString(), seconds: ms / 1000, calls, sign };
+          await writeFile(join(folder, `${name}.json`), JSON.stringify(saved, null, 2));
+        }
+        const { sign, seconds } = saved;
+        const green = findRoute(sign, prepared, { ignorePrinted: true });
+        await drawOverlay(join(folder, "photo.jpg"), prepared, sign, green, join(folder, `${name}.overlay.jpg`));
+        log(`${photo}: ${model} ${cached ? "already saved" : `took ${seconds.toFixed(1)} s`}`);
+        results.push({ ok: true, photo, model, seconds, cached, sign, green, overlay: `${photo}/${name}.overlay.jpg` });
+      } catch (error) {
+        if (error instanceof MissingKeyError) throw error;
+        const { message } = error as Error;
+        if (error instanceof QuotaExceededError) outOfQuota.set(model, message);
+        if (error instanceof SignReadError) await writeFile(join(folder, `${name}.failed.txt`), error.rawText);
+        log(`${photo}: ${model} failed. ${message}`);
+        results.push({ ok: false, photo, model, error: message });
+      }
+    }
+  }
+
+  await writeFile(join(resultsDir, "index.html"), buildPage(results));
+  return results;
+}

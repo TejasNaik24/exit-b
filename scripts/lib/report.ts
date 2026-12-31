@@ -1,0 +1,128 @@
+import type { Route } from "../../lib/sign/route";
+import type { Sign } from "../../lib/sign/schema";
+import { COLORS } from "./overlay";
+import { escapeHtml } from "./escape";
+
+export type Result =
+  | {
+      ok: true;
+      photo: string;
+      model: string;
+      seconds: number;
+      cached: boolean;
+      sign: Sign;
+      /** The route our code finds while ignoring the printed ones. */
+      green: Route | null;
+      /** Path from the results folder. */
+      overlay: string;
+    }
+  | { ok: false; photo: string; model: string; error: string };
+
+/** Does our own route reach the same exit as the first route printed on the sign? */
+export function sameExit(sign: Sign, green: Route | null): "yes" | "no" | "none printed" | "unusable" {
+  if (sign.dropped.printedRoutes.includes(0)) return "unusable";
+  const first = sign.printedRoutes[0];
+  if (!first) return "none printed";
+  const endId = first.nodeIds[first.nodeIds.length - 1];
+  const end = sign.nodes.find((node) => node.id === endId);
+  if (end?.kind !== "exit" && end?.kind !== "stairs") return "unusable";
+  return green?.destination.id === endId ? "yes" : "no";
+}
+
+const countExits = (sign: Sign) => sign.nodes.filter((node) => node.kind === "exit").length;
+
+export const TABLE_HEAD = ["Photo", "Model", "Seconds", "Exits", "You are here", "Same exit"];
+
+export function tableRow(result: Result): string[] {
+  const { photo, model } = result;
+  if (!result.ok) {
+    const error = result.error.replace(/\s+/g, " ");
+    return [photo, model, error.length > 60 ? `${error.slice(0, 59)}…` : error, "-", "-", "-"];
+  }
+  const { sign, green, seconds } = result;
+  return [
+    photo,
+    model,
+    seconds.toFixed(1),
+    String(countExits(sign)),
+    sign.youAreHere ? "yes" : "no",
+    sameExit(sign, green),
+  ];
+}
+
+const list = (title: string, items: string[]) =>
+  items.length === 0
+    ? ""
+    : `<h4>${title}</h4><ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+
+function card(result: Result): string {
+  const title = `<h3>${escapeHtml(result.model)}</h3>`;
+  if (!result.ok) return `<article>${title}<p class="bad">${escapeHtml(result.error)}</p></article>`;
+  const { sign, green, seconds, overlay } = result;
+  const src = escapeHtml(overlay.split("/").map(encodeURIComponent).join("/"));
+  const facts = [
+    `${seconds.toFixed(1)} s`,
+    `${countExits(sign)} exits`,
+    `you are here: ${sign.youAreHere ? "found" : "not found"}`,
+    `same exit: ${sameExit(sign, green)}`,
+    sign.floorLabel ? `floor: ${sign.floorLabel}` : "",
+    sign.isEvacuationMap ? "" : "not an evacuation map",
+  ].filter(Boolean);
+  return `<article>${title}
+<p class="facts">${facts.map(escapeHtml).join(" · ")}</p>
+<a href="${src}"><img src="${src}" alt="What ${escapeHtml(result.model)} read" loading="lazy"></a>
+<h4>Directions (green route)</h4>
+<p class="${green ? "directions" : "bad"}">${escapeHtml(green?.text ?? "No route found")}</p>
+${list("Warnings", sign.warnings)}${list("Gemini was unsure about", sign.unsure)}</article>`;
+}
+
+const LEGEND: [keyof typeof COLORS, string][] = [
+  ["corners", "map corners"],
+  ["hallway", "hallways"],
+  ["door", "doors"],
+  ["youAreHere", "you are here"],
+  ["printed", "printed routes"],
+  ["computed", "route our code found"],
+];
+
+export function buildPage(results: Result[]): string {
+  const cells = (tag: string, row: string[]) =>
+    `<tr>${row.map((cell) => `<${tag}>${escapeHtml(cell)}</${tag}>`).join("")}</tr>`;
+  const photos = [...new Set(results.map((result) => result.photo))];
+  return `<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exit B sign readings</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem; }
+  table { border-collapse: collapse; }
+  th, td { text-align: left; padding: .35rem .9rem .35rem 0; border-bottom: 1px solid #8885; }
+  h2 { margin: 3rem 0 .75rem; overflow-wrap: anywhere; }
+  h3, h4 { margin: 0; }
+  h4 { margin-top: 1rem; font-size: .9rem; }
+  p, ul { margin: .25rem 0; }
+  ul { padding-left: 1.2rem; }
+  .photo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 2rem; }
+  article { min-width: 0; overflow-wrap: anywhere; }
+  img { width: 100%; height: auto; margin-top: .5rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: 0; list-style: none; }
+  .legend span { display: inline-block; width: 1.5rem; height: .4rem; margin-right: .4rem; vertical-align: middle; }
+  .facts { font-size: .9rem; }
+  .directions { font-size: 1.1rem; }
+  .bad { color: light-dark(#b3261e, #ff8a80); }
+</style>
+<h1>Exit B sign readings</h1>
+<table>${cells("th", TABLE_HEAD)}${results.map((result) => cells("td", tableRow(result))).join("")}</table>
+<p>"Same exit" compares two routes from the same reading, so a yes doesn't prove the map was read correctly. Check the pictures.</p>
+<ul class="legend">${LEGEND.map(([key, name]) => `<li><span style="background:${COLORS[key]}"></span>${name}</li>`).join("")}</ul>
+${photos
+  .map((photo) => {
+    const cards = results.filter((result) => result.photo === photo).map(card);
+    return `<h2>${escapeHtml(photo)}</h2><section class="photo">${cards.join("\n")}</section>`;
+  })
+  .join("\n")}
+</html>
+`;
+}

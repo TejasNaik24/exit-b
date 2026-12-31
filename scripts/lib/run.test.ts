@@ -1,0 +1,138 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { MissingKeyError } from "../../lib/gemini";
+import { QuotaExceededError } from "../../lib/sign/readSign";
+import { SIZE, testSign } from "../../lib/sign/testFloor";
+import { cacheKey, runSigns, type RunOptions } from "./run";
+
+let root: string;
+let options: RunOptions;
+let calls: string[];
+let waits: number[];
+
+const answer = async () => ({ sign: testSign(), ms: 1500, calls: 1 });
+const deps = (read: (model: string) => ReturnType<typeof answer> = answer) => ({
+  read: async (_photo: unknown, model: string) => {
+    calls.push(model);
+    return read(model);
+  },
+  sleep: async (ms: number) => void waits.push(ms),
+  log: () => {},
+});
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), "exit-b-run-"));
+  options = {
+    photosDir: join(root, "test-signs"),
+    resultsDir: join(root, "results"),
+    models: ["model-a", "model-b"],
+    delayMs: 5000,
+    resolution: "high",
+  };
+  calls = [];
+  waits = [];
+  mkdirSync(options.photosDir);
+  for (const [name, background] of [["one.jpg", "white"], ["two.jpg", "grey"]]) {
+    await sharp({ create: { ...SIZE, channels: 3, background } }).jpeg().toFile(join(options.photosDir, name));
+  }
+});
+afterEach(() => {
+  rmSync(root, { recursive: true });
+});
+
+describe("runSigns", () => {
+  test("reads every photo with every model and saves the results", async () => {
+    const results = await runSigns(options, deps());
+    expect(results.map((r) => [r.photo, r.model, r.ok])).toEqual([
+      ["one.jpg", "model-a", true],
+      ["one.jpg", "model-b", true],
+      ["two.jpg", "model-a", true],
+      ["two.jpg", "model-b", true],
+    ]);
+    const saved = JSON.parse(readFileSync(join(options.resultsDir, "one.jpg/model-a.high.json"), "utf8"));
+    expect(saved.sign.floorLabel).toBe("Level 2");
+    expect(existsSync(join(options.resultsDir, "one.jpg/model-a.high.overlay.jpg"))).toBe(true);
+    expect(existsSync(join(options.resultsDir, "index.html"))).toBe(true);
+  });
+
+  test("waits between calls, but not before the first", async () => {
+    await runSigns(options, deps());
+    expect(waits).toEqual([5000, 5000, 5000]);
+  });
+
+  test("a rerun makes no calls and doesn't wait", async () => {
+    await runSigns(options, deps());
+    calls = [];
+    waits = [];
+    const results = await runSigns(options, deps());
+    expect(calls).toEqual([]);
+    expect(waits).toEqual([]);
+    expect(results.every((r) => r.ok && r.cached && r.seconds === 1.5)).toBe(true);
+  });
+
+  test("skips a model that hit its limit and finishes the others", async () => {
+    const results = await runSigns(options, deps(async (model) => {
+      if (model === "model-a") throw new QuotaExceededError("daily limit");
+      return answer();
+    }));
+    expect(calls).toEqual(["model-a", "model-b", "model-b"]);
+    expect(results.map((r) => r.ok)).toEqual([false, true, false, true]);
+  });
+
+  test("still uses saved readings for a model that hit its limit", async () => {
+    await runSigns({ ...options, only: "two.jpg" }, deps());
+    const results = await runSigns(options, deps(async () => {
+      throw new QuotaExceededError("daily limit");
+    }));
+    expect(results.map((r) => r.ok)).toEqual([false, false, true, true]);
+  });
+
+  test("a failed reading becomes a row, isn't saved, and is tried again next time", async () => {
+    const only = { ...options, only: "one.jpg", models: ["model-a"] };
+    const failed = await runSigns(only, deps(async () => { throw new Error("boom"); }));
+    expect(failed).toEqual([{ ok: false, photo: "one.jpg", model: "model-a", error: "boom" }]);
+    expect((await runSigns(only, deps()))[0]).toMatchObject({ ok: true, cached: false });
+  });
+
+  test("a photo that can't be opened becomes a row", async () => {
+    writeFileSync(join(options.photosDir, "broken.jpg"), "not a photo");
+    const results = await runSigns(options, deps());
+    expect(results.filter((r) => r.photo === "broken.jpg").map((r) => r.ok)).toEqual([false, false]);
+    expect(results.filter((r) => r.ok)).toHaveLength(4);
+  });
+
+  test("handles a photo with no map in it", async () => {
+    const sign = testSign({ isEvacuationMap: false, youAreHere: null, mapCorners: null, nodes: [], edges: [], doors: [], printedRoutes: [] });
+    const results = await runSigns(options, deps(async () => ({ sign, ms: 900, calls: 1 })));
+    expect(results.every((r) => r.ok && r.green === null)).toBe(true);
+  });
+
+  test("stops when the key is missing", async () => {
+    await expect(runSigns(options, deps(async () => { throw new MissingKeyError(); }))).rejects.toThrow(MissingKeyError);
+  });
+
+  test("--only with an unknown photo lists the ones there are", async () => {
+    await expect(runSigns({ ...options, only: "three.jpg" }, deps())).rejects.toThrow(/one\.jpg, two\.jpg/);
+  });
+
+  test("explains where photos go when there are none", async () => {
+    rmSync(options.photosDir, { recursive: true });
+    await expect(runSigns(options, deps())).rejects.toThrow(/test-signs/);
+  });
+});
+
+test("the cache key changes with the photo, model, resolution and prompt", () => {
+  const base = { photo: Buffer.from("a"), model: "m", resolution: "high" as const, fingerprint: "f" };
+  const keys = [
+    base,
+    { ...base, photo: Buffer.from("b") },
+    { ...base, model: "n" },
+    { ...base, resolution: "ultra_high" as const },
+    { ...base, fingerprint: "g" },
+  ].map(cacheKey);
+  expect(new Set(keys).size).toBe(5);
+  expect(cacheKey({ ...base })).toBe(keys[0]);
+});
