@@ -1,0 +1,154 @@
+import { createHash } from "node:crypto";
+import { getGemini } from "../gemini";
+import { parseSign, signJsonSchema, type Sign } from "./schema";
+
+const SYSTEM_PROMPT = `You transcribe evacuation maps from photos of signs. People may rely on the result to leave a building, so accuracy matters more than completeness.
+
+Report only what is drawn on the sign:
+- Never guess or add an exit, hallway, door or route that isn't drawn.
+- If something is blurry, cut off, hidden by glare or ambiguous, leave it out or use null, and say so in "unsure".
+- Use null or [] when the sign doesn't show something.
+
+Points are [y, x], y first, from 0 to 1000 across the whole photo. [0, 0] is the top left corner of the photo.
+
+Hallways:
+- Put a node in the middle of the hallway wherever hallways meet (junction), bend (corner) or stop (deadend).
+- Join nodes with an edge only when you can walk straight between them along one hallway, without passing another node.
+- Give every exit, staircase, elevator and refuge area its own node, joined by a short edge to a node in the hallway outside it.
+- Don't add a node for the you-are-here marker. Give its position in "youAreHere".
+
+Doors: list each door that opens onto a hallway, placed on the side of the hallway where it is drawn.
+
+Printed routes: follow each arrow or coloured path from the you-are-here marker all the way to the exit it leads to, listing every node on the way. Neighbouring IDs must be joined by an edge. List the primary route first.
+
+If the photo isn't an evacuation map, set isEvacuationMap to false, use null for single values and [] for lists.`;
+
+const REQUEST = "Transcribe the evacuation map in this photo.";
+
+/** Changes whenever the prompt or schema does, so saved readings know when they are out of date. */
+export const readerFingerprint = createHash("sha256")
+  .update(SYSTEM_PROMPT + REQUEST + JSON.stringify(signJsonSchema))
+  .digest("hex")
+  .slice(0, 12);
+
+export type Resolution = "high" | "ultra_high";
+
+type TextInput = { type: "text"; text: string };
+type ImageInput = { type: "image"; data: string; mime_type: string; resolution: Resolution };
+
+export type CreateFn = (request: {
+  model: string;
+  store: false;
+  system_instruction: string;
+  input: (ImageInput | TextInput)[];
+  response_format: { type: "text"; mime_type: "application/json"; schema: Record<string, unknown> };
+}) => Promise<{ status?: string; output_text?: string }>;
+
+/** The model has no quota left for now. Trying again soon won't help. */
+export class QuotaExceededError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "QuotaExceededError";
+  }
+}
+
+/** Gemini answered twice and neither answer was usable. */
+export class SignReadError extends Error {
+  constructor(message: string, readonly rawText: string) {
+    super(message);
+    this.name = "SignReadError";
+  }
+}
+
+const TIMEOUT_MS = 180_000;
+const BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
+const LONGEST_WAIT_MS = 120_000;
+
+const callGemini: CreateFn = (request) =>
+  getGemini().interactions.create(request, {
+    // The SDK would retry on its own, which hides the real response time and wastes daily quota.
+    retries: { strategy: "none" },
+    timeout_ms: TIMEOUT_MS,
+  });
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+type ApiErrorLike = {
+  status?: number;
+  headers?: Headers;
+  error?: { code?: unknown; error?: { code?: unknown } };
+};
+
+function isDailyLimit({ status, error }: ApiErrorLike): boolean {
+  return status === 429 && (error?.code ?? error?.error?.code) === "quota_exceeded";
+}
+
+function waitBefore(retry: number, headers?: Headers): number {
+  const asked = Number(headers?.get("retry-after"));
+  if (asked > 0) return asked * 1000;
+  return (BACKOFF_MS[retry] ?? 0) * (1 + Math.random() * 0.25);
+}
+
+/** Reads one evacuation map. The answer is checked, but only as good as what Gemini saw. */
+export async function readSign(
+  photo: { data: Buffer; mimeType: string },
+  model: string,
+  options: {
+    resolution?: Resolution;
+    create?: CreateFn;
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<{ sign: Sign; ms: number; calls: number }> {
+  const { resolution = "high", create = callGemini, sleep = pause } = options;
+  const image: ImageInput = {
+    type: "image",
+    data: photo.data.toString("base64"),
+    mime_type: photo.mimeType,
+    resolution,
+  };
+  let ms = 0;
+  let calls = 0;
+
+  async function ask(text: string) {
+    for (let retry = 0; ; retry++) {
+      const start = performance.now();
+      calls++;
+      try {
+        const answer = await create({
+          model,
+          store: false,
+          system_instruction: SYSTEM_PROMPT,
+          input: [image, { type: "text", text }],
+          response_format: { type: "text", mime_type: "application/json", schema: signJsonSchema },
+        });
+        ms += performance.now() - start;
+        return answer;
+      } catch (error) {
+        const { status, headers } = error as ApiErrorLike;
+        if (isDailyLimit(error as ApiErrorLike)) {
+          throw new QuotaExceededError(`${model} has reached its daily limit`);
+        }
+        if (status !== 429 && status !== 503) throw error;
+        const wait = waitBefore(retry, headers);
+        if (retry === BACKOFF_MS.length || wait > LONGEST_WAIT_MS) {
+          if (status === 503) throw error;
+          throw new QuotaExceededError(`${model} is still rate limited after ${retry} retries`);
+        }
+        await sleep(wait);
+      }
+    }
+  }
+
+  let request = REQUEST;
+  for (let attempt = 1; ; attempt++) {
+    const { status, output_text: text = "" } = await ask(request);
+    try {
+      if (status !== "completed") throw new Error(`The answer was not finished (status: ${status})`);
+      return { sign: parseSign(JSON.parse(text)), ms: Math.round(ms), calls };
+    } catch (error) {
+      const problem = (error as Error).message;
+      if (attempt === 2) throw new SignReadError(`Unusable reading, twice. ${problem}`, text);
+      request = `${REQUEST}\n\nYour last answer was rejected:\n${problem}\n\nYour last answer:\n${text}\n\nLook at the photo again and return a corrected answer.`;
+    }
+  }
+}
