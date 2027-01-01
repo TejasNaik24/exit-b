@@ -24,7 +24,7 @@ export type Look = {
   sunHeight: number;
   /** How dark the shadow is that the whole building throws on the page, away from the exit. 0: none. */
   cast: number;
-  /** How much light falls in through the door of the exit, and how far it gets in floor units. */
+  /** How much light comes in through the door of the exit, and how far it shines straight ahead. It also runs through the hallways, weaker after every corner. */
   doorLight: number;
   doorLightReach: number;
   /** How far the room light goes down while the way is blocked and no other one is there yet. Signs and lines stay bright. 0: not at all. */

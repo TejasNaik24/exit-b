@@ -3,10 +3,13 @@ import {
   type IUniform, LinearFilter, MaxEquation, Mesh, NoBlending, OneFactor, RedFormat, RGBAFormat, Scene, ShaderMaterial, Vector2,
   Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget,
 } from "three";
+import { mix } from "../floor/geometry";
+import { glowFrom } from "../floor/glow";
+import { type Hall, hallsOf } from "../floor/hall";
 import { lightFrom } from "../floor/light";
 import type { Floor, Rect, XY, XYZ } from "../floor/types";
 import type { Look } from "./look";
-import { add, blur, cast } from "./shaders";
+import { add, blur, both, cast, glow } from "./shaders";
 
 // Draws where the walls' shadows fall, once, into small pictures. After that, light costs next to nothing,
 // has no grain and looks the same on every device.
@@ -32,14 +35,15 @@ export type Daylight = {
 
 type Shared = Record<string, IUniform>;
 
-export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: BufferGeometry, floor: Floor, region: Rect, look: Pick<Look, "sunHeight" | "wallHeight" | "doorLight">): Daylight {
+export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: BufferGeometry, floor: Floor, region: Rect, look: Pick<Look, "sunHeight" | "wallHeight" | "doorLight" | "doorLightReach">): Daylight {
   const scale = LONGER_SIDE / Math.max(region.width, region.height);
   const [width, height] = [Math.round(region.width * scale), Math.round(region.height * scale)];
   const picture = (format: typeof RedFormat | typeof RGBAFormat) =>
     new WebGLRenderTarget(width, height, { format, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
   const [four, sum, sky, ...suns] = [RGBAFormat, RedFormat, ...Array.from({ length: EXITS + 2 }, () => RedFormat)].map(picture);
-  // Where the light from an exit's own door can't get. Only for looks that have such a light.
+  // The light from an exit's own door. Only for looks that have such a light.
   const doors = look.doorLight > 0 ? Array.from({ length: EXITS }, () => picture(RedFormat)) : [];
+  const mixed = doors.length > 0 ? picture(RedFormat) : null;
   /** Whose light is in which picture. The first one is the light from nowhere special. */
   const owners: (string | null)[] = suns.map(() => null);
 
@@ -49,19 +53,25 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
   const materials = {
     cast: material(cast, { ...shared, uLight: { value: new Vector3() }, uChannel: { value: new Vector4() } }, { ...sumUp, blendEquation: MaxEquation, side: DoubleSide }),
     add: material(add, { uFrom: { value: four.texture }, uShare: { value: 0 } }, { ...sumUp, blendEquation: AddEquation }),
+    both: material(both, { uRegion: shared.uRegion, uHidden: { value: sum.texture }, uGlowing: { value: four.texture }, uFrom: { value: new Vector2() }, uOut: { value: new Vector2() }, uReach: { value: look.doorLightReach } }, { blending: NoBlending }),
+    glow: material(glow, { uRegion: shared.uRegion }, { ...sumUp, blendEquation: MaxEquation, side: DoubleSide }),
     blur: material(blur, { uFrom: { value: sum.texture }, uStep: { value: new Vector2() } }, { blending: NoBlending }),
   };
   const everything = new Geometry();
   everything.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
   const camera = new Camera();
+  const lanes = laneGeometry(doors.length > 0 ? hallsOf(floor) : []);
   const scenes = {
     cast: new Scene().add(new Mesh(walls, materials.cast)),
+    glow: new Scene().add(new Mesh(lanes, materials.glow)),
+    both: new Scene().add(new Mesh(everything, materials.both)),
     add: new Scene().add(new Mesh(everything, materials.add)),
     blur: new Scene().add(new Mesh(everything, materials.blur)),
   };
   for (const scene of Object.values(scenes)) scene.children[0].frustumCulled = false;
 
-  function draw(into: WebGLRenderTarget, lights: XYZ[], softness: number) {
+  /** Draws where the light of these lamps doesn't get. `after` can make something else of it, before it gets soft. */
+  function draw(into: WebGLRenderTarget, lights: XYZ[], softness: number, after?: () => WebGLRenderTarget) {
     renderer.setRenderTarget(sum);
     renderer.clear();
     materials.add.uniforms.uShare.value = 1 / lights.length;
@@ -76,6 +86,7 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
       renderer.setRenderTarget(sum);
       renderer.render(scenes.add, camera);
     }
+    materials.blur.uniforms.uFrom.value = (after?.() ?? sum).texture;
     materials.blur.uniforms.uStep.value.set(softness / region.width, softness / region.height);
     renderer.setRenderTarget(into);
     renderer.render(scenes.blur, camera);
@@ -117,8 +128,21 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
       const aside = ((i + 0.5) / DOOR_SAMPLES - 0.5) * width;
       return [at.x + Math.cos(angle) * AT_DOOR - Math.sin(angle) * aside, look.wallHeight * OVER_WALLS, at.y + Math.sin(angle) * AT_DOOR + Math.cos(angle) * aside];
     });
-    draw(doors[slot - 1], samples, 0.5);
-    shared.uDoors.value[slot - 1].set(at.x, at.y);
+    draw(doors[slot - 1], samples, 0.5, () => {
+      const lit = lanes.getAttribute("lit") as BufferAttribute;
+      const light = glowFrom(floor, exit.id);
+      const spots = lanes.getAttribute("spot");
+      for (let i = 0; i < lit.count; i++) lit.setX(i, light({ x: spots.getX(i), y: spots.getY(i) }));
+      lit.needsUpdate = true;
+      renderer.setRenderTarget(four);
+      renderer.clear();
+      renderer.render(scenes.glow, camera);
+      materials.both.uniforms.uFrom.value.set(at.x, at.y);
+      materials.both.uniforms.uOut.value.set(Math.cos(angle), Math.sin(angle));
+      renderer.setRenderTarget(mixed);
+      renderer.render(scenes.both, camera);
+      return mixed!;
+    });
   }
 
   const all = () => {
@@ -161,8 +185,30 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
     again: all,
     dispose() {
       for (const target of [four, sum, sky, ...suns, ...doors]) target.dispose();
+      mixed?.dispose();
       for (const one of Object.values(materials)) one.dispose();
       everything.dispose();
+      lanes.dispose();
     },
   };
+}
+
+/** The floor of the hallways. Both edges of a rib are as bright as its middle, which is in `spot`. */
+function laneGeometry(halls: Hall[]) {
+  const [position, spot, index]: number[][] = [[], [], []];
+  for (const hall of halls) {
+    hall.forEach(([left, right], rib) => {
+      const i = position.length / 3;
+      const middle = mix(left, right, 0.5);
+      position.push(left.x, left.y, 0, right.x, right.y, 0);
+      spot.push(middle.x, middle.y, middle.x, middle.y);
+      if (rib < hall.length - 1) index.push(i, i + 1, i + 2, i + 2, i + 1, i + 3);
+    });
+  }
+  const geometry = new Geometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(position), 3));
+  geometry.setAttribute("spot", new BufferAttribute(new Float32Array(spot), 2));
+  geometry.setAttribute("lit", new BufferAttribute(new Float32Array(position.length / 3), 1));
+  geometry.setIndex(index);
+  return geometry;
 }

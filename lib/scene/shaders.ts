@@ -18,9 +18,8 @@ uniform sampler2D uSky, uSun0, uSun1, uSun2, uSun3;
 uniform vec4 uSuns;   // How much light comes from each.
 uniform vec2 uShade;  // How dark the sky's and the sun's shade gets.
 uniform float uWalls, uDim;
-uniform sampler2D uDoor1, uDoor2, uDoor3;
-uniform vec2 uDoors[3];    // Where the exits are that have their light ready.
-uniform vec2 uDoorLight;   // How strong it is, and how far it gets.
+uniform sampler2D uDoor1, uDoor2, uDoor3; // The light that comes in through an exit.
+uniform float uDoorLight; // How strong it is.
 vec2 regionUv(vec2 at) { return (at - uRegion.xy) / uRegion.zw; }
 /** x: how much of the sky is hidden. y: how much of the sun is. */
 vec2 shadeAt(vec2 at) {
@@ -30,11 +29,10 @@ vec2 shadeAt(vec2 at) {
 }
 /** How much light gets here through the door of the exit. */
 float doorLight(vec2 at) {
-  if (uDoorLight.x == 0.0) return 0.0;
+  if (uDoorLight == 0.0) return 0.0;
   vec2 uv = regionUv(at);
-  vec3 away = vec3(distance(at, uDoors[0]), distance(at, uDoors[1]), distance(at, uDoors[2])) / uDoorLight.y;
-  vec3 open = 1.0 - vec3(texture(uDoor1, uv).r, texture(uDoor2, uv).r, texture(uDoor3, uv).r);
-  return uDoorLight.x * uWalls * dot(open / (1.0 + away * away * 4.0), uSuns.yzw);
+  vec3 light = vec3(texture(uDoor1, uv).r, texture(uDoor2, uv).r, texture(uDoor3, uv).r);
+  return min(1.0, uDoorLight * uWalls * dot(light, uSuns.yzw));
 }
 vec3 dimmed(vec3 color) { return color * (1.0 - 0.6 * uDim); }
 `;
@@ -248,6 +246,22 @@ uniform vec4 uChannel;
 void main() { color = uChannel; }`,
 };
 
+/** Light in the hallways. Every knot of them knows how bright it is there. */
+export const glow = {
+  vertex: /* glsl */ `
+in float lit;
+out float vLit;
+uniform vec4 uRegion;
+void main() {
+  vLit = lit;
+  gl_Position = vec4((position.xy - uRegion.xy) / uRegion.zw * 2.0 - 1.0, 0.0, 1.0);
+}`,
+  fragment: /* glsl */ `
+in float vLit;
+out vec4 color;
+void main() { color = vec4(vLit); }`,
+};
+
 const FULL = /* glsl */ `
 out vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -261,6 +275,28 @@ out vec4 color;
 uniform sampler2D uFrom;
 uniform float uShare;
 void main() { color = vec4(dot(texture(uFrom, vUv), vec4(1.0)) * uShare, 0.0, 0.0, 1.0); }`,
+};
+
+/** The light that gets straight here from a door, and what comes around the corners. */
+export const both = {
+  vertex: FULL,
+  fragment: /* glsl */ `
+in vec2 vUv;
+out vec4 color;
+uniform sampler2D uHidden, uGlowing;
+uniform vec4 uRegion;
+uniform vec2 uFrom; // The door.
+uniform vec2 uOut;  // The way someone walks out through it.
+uniform float uReach;
+void main() {
+  vec2 off = vUv * uRegion.zw + uRegion.xy - uFrom;
+  float away = length(off) / uReach;
+  float glowing = texture(uGlowing, vUv).r;
+  // A room across from the door gets less, or it would look like the way out.
+  float share = max(step(0.001, glowing), step(0.0, dot(off, uOut)));
+  float straight = mix(0.4, 1.0, share) * (1.0 - texture(uHidden, vUv).r) / (1.0 + 4.0 * away * away);
+  color = vec4(1.0 - (1.0 - straight) * (1.0 - glowing), 0.0, 0.0, 1.0);
+}`,
 };
 
 export const blur = {

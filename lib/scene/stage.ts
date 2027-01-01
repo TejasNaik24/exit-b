@@ -191,7 +191,7 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
       uToFloor: new Matrix3().set(...(straight.toFloor as Parameters<Matrix3["set"]>)),
       uSky: null, uSun0: null, uSun1: null, uSun2: null, uSun3: null,
       uSuns: new Vector4(1, 0, 0, 0), uToLight: new Vector2(), uShade: new Vector2(look.sky, look.sun),
-      uDoor1: null, uDoor2: null, uDoor3: null, uDoors: [new Vector2(), new Vector2(), new Vector2()], uDoorLight: new Vector2(look.doorLight, look.doorLightReach),
+      uDoor1: null, uDoor2: null, uDoor3: null, uDoorLight: look.doorLight,
       uWallSize: new Vector2(look.wallWidth, look.wallHeight), uPlate: look.plate,
       uPhoto: keep(photoTexture(photo)), uPaper: keep(paperTexture(light)), uEdge: keep(edgeTexture(floor, region)),
       uBlack: light?.black ?? 0, uSwap: Number(light?.swap ?? false), uPrint: look.print,
