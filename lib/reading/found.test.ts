@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { ALL, reading } from "../sign/fixtures/readings";
 import type { Sign } from "../sign/schema";
 import type { ReadEvent } from "./events";
-import { countsOf, drawnBy, nothingYet, partsOf, type Reading, take } from "./found";
+import { countsOf, drawnBy, nextChange, nothingYet, partsOf, type Reading, take } from "./found";
 import { createPieceReader } from "./pieces";
 import { SIGN_KEYS, SIGN_LISTS } from "./events";
 
@@ -113,5 +113,27 @@ describe("countsOf", () => {
       doors: sign.doors.length,
       exits: sign.nodes.filter(({ kind }) => kind === "exit").length,
     });
+  });
+});
+
+describe("nextChange", () => {
+  const thinking = take(nothingYet, { type: "start" }, 0);
+
+  test("is the next second while there's nothing to draw", () => {
+    expect([0, 1, 999, 1000, 20_400].map((now) => nextChange(thinking, now))).toEqual([1000, 1000, 1000, 2000, 21_000]);
+  });
+
+  test("is the next part when that comes earlier", () => {
+    const found = play(eventsOf(hotel), 0);
+    const [first, second] = timesOf(found);
+    expect(nextChange(found, first - 1)).toBe(first);
+    expect(nextChange(found, first)).toBe(second);
+  });
+
+  test("is nothing once it's over and everything is drawn", () => {
+    const done = play(eventsOf(hotel), 5);
+    expect(nextChange(done, drawnBy(done) - 1)).not.toBe(null);
+    expect(nextChange(done, drawnBy(done))).toBe(null);
+    expect(nextChange(take(thinking, { type: "error", code: "busy" }, 9), 10)).toBe(null);
   });
 });

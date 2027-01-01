@@ -9,6 +9,12 @@ import { findRoute, type Route } from "../sign/route";
 import type { Sign } from "../sign/schema";
 import type { Rest } from "./flip";
 
+/** Which of the four answers: the way out or the other one, with stairs or without. */
+export type Wish = { isBlocked: boolean; noStairs: boolean };
+
+/** What the words are about. That follows the wish a moment later, once you have seen why. `isClosed`: Exit A's sign shows it already. */
+export type Says = Wish & { isClosed: boolean };
+
 /** Exit A and Exit B, and what the floor shows for each. Null if the map shows no such way out. */
 export type Ways = { a: Route | null; b: Route | null; normal: Rest; blocked: Rest };
 

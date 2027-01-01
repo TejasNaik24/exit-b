@@ -87,6 +87,14 @@ export function countsOf(parts: Part[]) {
   return { hallways: count("hallway"), doors: count("door"), exits: count("exit") };
 }
 
+/** The next moment when there's something new to see: another part, or another second on the clock. null once it's over. In ms since it began. */
+export function nextChange(reading: Reading, now: number): number | null {
+  const isOver = reading.step === "done" || reading.step === "error";
+  const waiting = reading.parts.filter(({ at }) => at > now).map(({ at }) => at);
+  if (isOver && waiting.length === 0) return null;
+  return Math.min((Math.floor(now / 1000) + 1) * 1000, ...waiting);
+}
+
 /** When the last part gets drawn. The floor shouldn't start to build before that. */
 export const drawnBy = ({ parts }: Reading) => Math.max(0, ...parts.map(({ at }) => at));
 

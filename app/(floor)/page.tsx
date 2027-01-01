@@ -1,3 +1,5 @@
-export default function Home() {
-  return <h1>Exit B</h1>;
+import { Home } from "./Home";
+
+export default function HomePage() {
+  return <Home />;
 }

@@ -1,5 +1,5 @@
-import type { PhotoProblem } from "./photo/take";
 import type { ReadErrorCode } from "./reading/events";
+import type { Problem } from "./reading/session";
 
 // What people read when things are different from usual, and small pieces of text that several screens need. All in one
 // place, so they sound alike. The directions themselves come from `route.ts`.
@@ -13,7 +13,6 @@ export const NOTICES = {
   photo: "Your photo goes to Google Gemini, and Google may use it to improve its products. So keep people out of it. We don't keep it.",
   facing: "Start facing the map.",
   slow: "Still working. This map takes longer than most.",
-  stillReading: "Gemini is still reading this map. Cancel first to open another one.",
   flat: "This browser can't show the floor in 3D, so here's the map with your way drawn on it.",
 } as const;
 
@@ -47,14 +46,15 @@ export function backAt(iso: string, now = new Date(), timeZone?: string): string
   return `${day(then) === day(now) ? "today" : "tomorrow"} at ${time}`;
 }
 
-const PHOTO: Record<PhotoProblem, Message> = {
+const PHOTO: Record<Problem, Message> = {
   heic: { title: "This browser can't open HEIC photos.", text: "Open this page in Safari, or export the photo as JPEG.", help: ["photo", "samples"] },
   cant_open: { title: "This file can't be opened as a photo.", text: "Use a JPEG or PNG.", help: ["photo", "samples"] },
   too_small: { title: "This photo is too small to read.", text: "Take a new one from closer up, or use the original file.", help: ["photo", "samples"] },
   only_a_link: { title: "That was only a link to a picture.", text: "Save the picture first, then drop it here.", help: ["photo", "samples"] },
+  still_reading: { title: "Gemini is still reading this map.", text: "Cancel first, then open another one.", help: [] },
 };
 
-export const photoProblem = (problem: PhotoProblem): Message => PHOTO[problem];
+export const photoProblem = (problem: Problem): Message => PHOTO[problem];
 
 /** In place of the next move, when the map shows no way out like that. Never a guess. */
 export function noWayOut({ isBlocked, noStairs }: { isBlocked: boolean; noStairs: boolean }): Message {

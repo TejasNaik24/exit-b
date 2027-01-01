@@ -139,6 +139,23 @@ describe("a new photo", () => {
     expect(session.state()).toEqual({ map: null, isTaking: false, problem: "cant_open" });
   });
 
+  test("tells the page whether it could be opened, so the address can follow", async () => {
+    tools.takePhoto.mockRejectedValueOnce(new PhotoError("too_small"));
+    const answers = [session.openPhoto(FILE)];
+    await settle();
+    answers.push(session.openPhoto(FILE));
+    await settle();
+    answers.push(session.openPhoto(OTHER)); // Gemini is busy with the one before.
+    expect(await Promise.all(answers)).toEqual([false, true, false]);
+  });
+
+  test("shows a problem with something dropped, until it's taken away", () => {
+    session.setProblem("only_a_link");
+    expect(session.state()).toEqual({ map: null, isTaking: false, problem: "only_a_link" });
+    session.setProblem(null);
+    expect(session.state().problem).toBe(null);
+  });
+
   test("the last of two quick ones counts", async () => {
     let finishFirst: (taken: TakenPhoto) => void = () => {};
     tools.takePhoto.mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)));
@@ -166,6 +183,29 @@ describe("only one live reading at a time", () => {
     expect(gemini.readings).toHaveLength(1);
     expect(gemini.last.signal.aborted).toBe(false);
     expect(map().id).toBe(id);
+  });
+
+  test("says why, until the reading is over", async () => {
+    session.openPhoto(FILE);
+    await settle();
+    session.again();
+    expect(session.state().problem).toBe(null);
+    for (const tryAnother of [() => session.openPhoto(OTHER), () => session.openSample("office")]) {
+      tryAnother();
+      expect(session.state().problem).toBe("still_reading");
+      session.setProblem(null);
+    }
+    session.openSample("office");
+    await gemini.last.say({ type: "done", sign: hotel.sign });
+    expect(session.state().problem).toBe(null);
+  });
+
+  test("another problem isn't taken away by the end of the reading", async () => {
+    session.openPhoto(FILE);
+    await settle();
+    session.setProblem("only_a_link");
+    await gemini.last.say({ type: "done", sign: hotel.sign });
+    expect(session.state().problem).toBe("only_a_link");
   });
 
   test("afterwards it can", async () => {

@@ -10,14 +10,11 @@ import { dipAt } from "@/lib/motion/dip";
 import { createDirector, type Director, type Frame } from "@/lib/motion/director";
 import { grip } from "@/lib/motion/grip";
 import { createHand, type Hand, type HandStep } from "@/lib/motion/hand";
-import type { Plan } from "@/lib/motion/ways";
+import type { Plan, Says, Wish } from "@/lib/motion/ways";
 import { fitLook, type Look } from "@/lib/scene/look";
 import { useTheater } from "./FloorTheater";
 
-/** Which of the four answers: the way out or the other one, with stairs or without. */
-export type Wish = { isBlocked: boolean; noStairs: boolean };
-
-export type Says = Wish & { isClosed: boolean };
+export type { Says, Wish };
 
 /** For buttons that turn and zoom it, like the keys do. */
 export type FloorHandle = { move(to: HandStep): void };

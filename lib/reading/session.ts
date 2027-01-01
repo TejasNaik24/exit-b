@@ -38,16 +38,21 @@ export type SessionState = {
   map: OpenMap | null;
   /** A photo is being prepared. That takes a moment on a phone. */
   isTaking: boolean;
-  /** What was wrong with the last photo. The map before it stays open. */
-  problem: PhotoProblem | null;
+  /** Why the last photo or sample didn't open. The map before it stays. */
+  problem: Problem | null;
 };
+
+/** still_reading: there's never more than one live reading at a time. */
+export type Problem = PhotoProblem | "still_reading";
 
 export type Session = {
   state(): SessionState;
   subscribe(listener: () => void): () => void;
-  /** While Gemini reads a map, no other one can be opened. */
-  openPhoto(file: Blob): void;
+  /** While Gemini reads a map, no other one can be opened. Then, or if there's something wrong with the photo, it says false and sets `problem`. */
+  openPhoto(file: Blob): Promise<boolean>;
   openSample(id: SampleId, isLive?: boolean): void;
+  /** For something dropped that isn't a photo, and to take the message away. */
+  setProblem(problem: Problem | null): void;
   /** After an error, or to have a known photo read again. */
   again(): void;
   /** Straight to the finished floor. Not while Gemini reads. */
@@ -117,6 +122,13 @@ export function createSession(tools: Tools = browser()): Session {
   const hear = (event: ReadEvent) => change({ reading: take(state.map!.reading, event, performance.now() - state.map!.began) });
   const fail = (code: ReadErrorCode) => hear({ type: "error", code });
 
+  const setProblem = (problem: Problem | null) => set({ ...state, problem });
+  /** True while nothing else can be opened. */
+  const refuses = () => {
+    if (isAsking(state)) setProblem("still_reading");
+    return isAsking(state);
+  };
+
   /** Ends everything about the map before. The signal lasts as long as the new one is open. */
   function show(by: OpenMap["by"], photo: OpenMap["photo"], sample: Sample | null): AbortSignal {
     taking.abort();
@@ -176,6 +188,7 @@ export function createSession(tools: Tools = browser()): Session {
       return null;
     } finally {
       stop();
+      if (state.problem === "still_reading") setProblem(null);
     }
   }
 
@@ -221,7 +234,7 @@ export function createSession(tools: Tools = browser()): Session {
       return () => void listeners.delete(listener);
     },
     async openPhoto(file) {
-      if (isAsking(state)) return;
+      if (refuses()) return false;
       taking.abort();
       taking = new AbortController();
       const { signal } = taking;
@@ -229,14 +242,18 @@ export function createSession(tools: Tools = browser()): Session {
       try {
         const [{ send, show, size }, key] = await Promise.all([tools.takePhoto(file, signal), tools.keyOf(file)]);
         const image = await tools.imageOf(show);
-        if (!signal.aborted) void read({ src: URL.createObjectURL(show), size, sample: null, image, send, key }, false);
+        if (signal.aborted) return false;
+        void read({ src: URL.createObjectURL(show), size, sample: null, image, send, key }, false);
+        return true;
       } catch (error) {
         if (!signal.aborted) set({ ...state, isTaking: false, problem: error instanceof PhotoError ? error.code : "cant_open" });
+        return false;
       }
     },
     openSample(id, isLive = false) {
-      if (!isAsking(state)) void openSample(id, isLive);
+      if (!refuses()) void openSample(id, isLive);
     },
+    setProblem,
     again() {
       if (!state.map || isAsking(state)) return;
       const { sample, by } = state.map;

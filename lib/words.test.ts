@@ -1,12 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { planOf } from "./motion/ways";
-import type { PhotoProblem } from "./photo/take";
 import type { ReadErrorCode } from "./reading/events";
+import type { Problem } from "./reading/session";
 import { SAVED } from "./sign/fixtures/readings";
 import { backAt, bigWords, clock, countWords, floorName, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, whereAreYou } from "./words";
 
 const CODES: ReadErrorCode[] = ["daily_limit", "busy", "region", "too_slow", "no_connection", "not_a_map", "unusable", "photo_too_big", "bad_photo", "server"];
-const PROBLEMS: PhotoProblem[] = ["heic", "cant_open", "too_small", "only_a_link"];
+const PROBLEMS: Problem[] = ["heic", "cant_open", "too_small", "only_a_link", "still_reading"];
 const FLAGS = [false, true];
 
 const messages = [
@@ -35,6 +35,7 @@ describe("every message", () => {
     expect(readingProblem({ code: "region" }).help).toEqual(["samples"]);
     expect(readingProblem({ code: "not_a_map" }).help[0]).toBe("photo"); // The same photo would fail again.
     expect(readingProblem({ code: "busy" }).help[0]).toBe("again");
+    expect(photoProblem("still_reading").help).toEqual([]); // Only Cancel helps, and that's always there.
   });
 });
 
