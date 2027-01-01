@@ -25,6 +25,8 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
     says,
     /** The way the words are about. null: the map shows none like that. */
     route,
+    /** There's a way that something can block, or something blocks it already. */
+    canBlock: route !== null || screen.isBlocked,
     exits: plan ? exitChoices(plan, says) : [],
     lightFrom: plan && lightFrom(plan.floor, route?.destination.id ?? null),
     /** The doors you pass on a step of `route`, in order. */

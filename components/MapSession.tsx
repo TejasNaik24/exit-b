@@ -8,9 +8,9 @@ import { findSample } from "@/lib/samples";
 
 const SessionContext = createContext<Session | null>(null);
 
-/** Holds the one open map for the landing page and the app. So it's still there after a visit to the other one. */
-export function MapSession({ children }: { children: ReactNode }) {
-  const [session] = useState(() => createSession());
+/** Holds the one open map for the landing page and the app. So it's still there after a visit to the other one. `session`: another one, to try things out. */
+export function MapSession({ session: given, children }: { session?: Session; children: ReactNode }) {
+  const [session] = useState(() => given ?? createSession());
   return <SessionContext value={session}>{children}</SessionContext>;
 }
 

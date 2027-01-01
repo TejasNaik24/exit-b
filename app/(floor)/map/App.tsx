@@ -131,9 +131,9 @@ function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map
           ))}
         </ol>
       ) : <Says {...noWayOut(says)} />}
-      <p>{NOTICES.facing}</p>
+      {route && route.steps.length > 1 && <p>{NOTICES.facing}</p>}
       {isPlan && <p>{NOTICES.flat}</p>}
-      <button className={button} onClick={() => set({ isBlocked: !screen.isBlocked })}>{blockWords(screen.isBlocked)}</button>
+      {screen.canBlock && <button className={button} onClick={() => set({ isBlocked: !screen.isBlocked })}>{blockWords(screen.isBlocked)}</button>}
       <p>{exits.map(({ letter, name, needsStairs, isTaken, isClosed }) => `Exit ${letter}${name ? `, ${name}` : ""}: ${stairsWords(needsStairs)}${isTaken ? " (this one)" : ""}${isClosed ? " closed" : ""}`).join(" / ")}</p>
       <label><input type="checkbox" checked={screen.noStairs} onChange={({ target }) => set({ noStairs: target.checked })} /> No stairs</label>
       <button className={button} onClick={() => set({ isFlat: !screen.isFlat })}>{screen.isFlat ? "Back to the floor" : "Check it against the photo"}</button>
