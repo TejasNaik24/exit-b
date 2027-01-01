@@ -6,6 +6,7 @@ const SYSTEM_PROMPT = `You transcribe evacuation maps from photos of signs. Peop
 
 Report only what is drawn on the sign:
 - Never guess or add an exit, hallway, door or route that isn't drawn.
+- Escape ladders, chutes and other escape equipment are not exits. Leave them out and mention them in "unsure".
 - If something is blurry, cut off, hidden by glare or ambiguous, leave it out or use null, and say so in "unsure".
 - Use null or [] when the sign doesn't show something.
 
@@ -16,6 +17,8 @@ Hallways:
 - Join nodes with an edge only when you can walk straight between them along one hallway, without passing another node.
 - Give every exit, staircase, elevator and refuge area its own node, joined by a short edge to a node in the hallway outside it.
 - Don't add a node for the you-are-here marker. Give its position in "youAreHere".
+
+You are here: the marker has to be on the floor plan itself. Ignore the sample in the legend. If a label points to the spot, give the spot, not the label. If there is no marker on the floor plan, use null.
 
 Doors: list each door that opens onto a hallway, placed on the side of the hallway where it is drawn.
 
@@ -33,6 +36,10 @@ export const readerFingerprint = createHash("sha256")
 
 export type Resolution = "high" | "ultra_high";
 
+// Not every model supports every level. Gemini rejects the call if it doesn't.
+export const THINKING_LEVELS = ["minimal", "low", "medium", "high", "xhigh"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
 type TextInput = { type: "text"; text: string };
 type ImageInput = { type: "image"; data: string; mime_type: string; resolution: Resolution };
 
@@ -41,6 +48,7 @@ export type CreateFn = (request: {
   store: false;
   system_instruction: string;
   input: (ImageInput | TextInput)[];
+  generation_config?: { thinking_level: ThinkingLevel };
   response_format: { type: "text"; mime_type: "application/json"; schema: Record<string, unknown> };
 }) => Promise<{ status?: string; output_text?: string; continuation_ids?: string[] }>;
 
@@ -108,11 +116,13 @@ export async function readSign(
   model: string,
   options: {
     resolution?: Resolution;
+    /** Left out, the model uses its own default. */
+    thinking?: ThinkingLevel;
     create?: CreateFn;
     sleep?: (ms: number) => Promise<void>;
   } = {},
 ): Promise<{ sign: Sign; raw: unknown; ms: number; calls: number }> {
-  const { resolution = "high", create = callGemini, sleep = pause } = options;
+  const { resolution = "high", thinking, create = callGemini, sleep = pause } = options;
   const image: ImageInput = {
     type: "image",
     data: photo.data.toString("base64"),
@@ -132,6 +142,7 @@ export async function readSign(
           store: false,
           system_instruction: SYSTEM_PROMPT,
           input: [image, { type: "text", text }],
+          ...(thinking && { generation_config: { thinking_level: thinking } }),
           response_format: { type: "text", mime_type: "application/json", schema: signJsonSchema },
         });
         ms += performance.now() - start;

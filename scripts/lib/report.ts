@@ -8,11 +8,12 @@ export type Result =
   | {
       ok: true;
       photo: string;
+      /** With its thinking level, if it was given one: gemini-helium@low. */
       model: string;
       seconds: number;
       cached: boolean;
       sign: Sign;
-      /** The route our code finds while ignoring the printed ones. */
+      /** The route the app would give. */
       green: Route | null;
       /** The way out if that exit can't be used. */
       backup: Route | null;
@@ -21,7 +22,7 @@ export type Result =
     }
   | { ok: false; photo: string; model: string; error: string };
 
-/** Does our own route reach the same exit as the first route printed on the sign? */
+/** Does our route reach the same exit as the first route printed on the sign? */
 export function sameExit(sign: Sign, green: Route | null): "yes" | "no" | "none printed" | "unusable" {
   if (sign.dropped.printedRoutes.includes(0)) return "unusable";
   const first = sign.printedRoutes[0];
@@ -88,7 +89,7 @@ const LEGEND: [keyof typeof COLORS, string][] = [
   ["door", "doors"],
   ["youAreHere", "you are here"],
   ["printed", "printed routes"],
-  ["computed", "route our code found"],
+  ["computed", "route the app gives"],
   ["backup", "backup if that exit is blocked"],
 ];
 
@@ -134,7 +135,7 @@ export function buildPage(results: Result[], testSet: TestSign[] = []): string {
 </style>
 <h1>Exit B sign readings</h1>
 <table>${cells("th", TABLE_HEAD)}${results.map((result) => cells("td", tableRow(result))).join("")}</table>
-<p>"Same exit" compares two routes from the same reading, so a yes doesn't prove the map was read correctly. Check the pictures.</p>
+<p>"Same exit" says if our route ends where the first route drawn on the sign does. Both come from the same reading, so a yes doesn't prove the map was read correctly. Check the pictures.</p>
 <ul class="legend">${LEGEND.map(([key, name]) => `<li><span style="background:${COLORS[key]}"></span>${name}</li>`).join("")}</ul>
 ${photos
   .map((photo) => {

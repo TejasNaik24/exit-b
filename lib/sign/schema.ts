@@ -13,7 +13,7 @@ const nodeSchema = z.object({
   kind: z
     .enum(["junction", "corner", "deadend", "exit", "stairs", "elevator", "refuge"])
     .describe(
-      "exit = anything the sign marks as a way out, including an exit stairwell. " +
+      "exit = anything the sign marks as a way out, including an exit stairwell, but not escape equipment. " +
         "stairs = stairs NOT marked as an exit. refuge = area of refuge or rescue assistance.",
     ),
   label: z.string().nullable().describe("Text printed next to it, or null"),

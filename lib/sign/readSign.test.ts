@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { ModelUnavailableError, readSign, SignReadError, type CreateFn } from "./readSign";
+import { ModelUnavailableError, readSign, SignReadError, type CreateFn, type ThinkingLevel } from "./readSign";
 import { testReading } from "./testFloor";
 
 const photo = { data: Buffer.from("fake photo"), mimeType: "image/jpeg" };
@@ -33,8 +33,8 @@ const sleep = async (ms: number) => {
   await new Promise((resolve) => setTimeout(resolve, ms));
 };
 
-async function read(create: CreateFn) {
-  const result = readSign(photo, "test-model", { create, sleep }).catch((error: unknown) => error);
+async function read(create: CreateFn, options: { thinking?: ThinkingLevel } = {}) {
+  const result = readSign(photo, "test-model", { create, sleep, ...options }).catch((error: unknown) => error);
   await vi.runAllTimersAsync();
   return result;
 }
@@ -68,6 +68,14 @@ describe("readSign", () => {
       ],
       response_format: { type: "text", mime_type: "application/json" },
     });
+  });
+
+  test("sends a thinking level only when there is one", async () => {
+    const { create, requests } = fakeGemini(good, good);
+    await read(create);
+    await read(create, { thinking: "low" });
+    expect(requests[0]).not.toHaveProperty("generation_config");
+    expect(requests[1].generation_config).toEqual({ thinking_level: "low" });
   });
 
   test("retries once with the error when the reading is rejected", async () => {

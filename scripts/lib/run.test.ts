@@ -8,6 +8,7 @@ import { ModelUnavailableError } from "../../lib/sign/readSign";
 import { parseSign } from "../../lib/sign/schema";
 import { SIZE, testReading } from "../../lib/sign/testFloor";
 import { cacheKey, runSigns, type RunOptions } from "./run";
+import { parseSetup } from "./setup";
 
 let root: string;
 let options: RunOptions;
@@ -29,7 +30,7 @@ beforeEach(async () => {
   options = {
     photosDir: join(root, "test-signs"),
     resultsDir: join(root, "results"),
-    models: ["model-a", "model-b"],
+    setups: ["model-a", "model-b"].map(parseSetup),
     delayMs: 5000,
     resolution: "high",
   };
@@ -59,9 +60,42 @@ describe("runSigns", () => {
     expect(existsSync(join(options.resultsDir, "index.html"))).toBe(true);
   });
 
-  test("finds a backup for every route", async () => {
+  // The sign's own route goes to A, though C is closer.
+  test("finds the route the app will give, and its backup", async () => {
     const [first] = await runSigns(options, deps());
-    expect(first).toMatchObject({ green: { destination: { id: "C" } }, backup: { destination: { id: "B" } } });
+    expect(first).toMatchObject({
+      green: { source: "printed", destination: { id: "A" } },
+      backup: { source: "computed", destination: { id: "C" } },
+    });
+  });
+
+  test("keeps one model at two thinking levels apart", async () => {
+    const levels: unknown[] = [];
+    const read = async (_photo: unknown, model: string, { thinking }: { thinking?: string } = {}) => {
+      levels.push([model, thinking]);
+      return answer();
+    };
+    const only = { ...options, only: "one.jpg", setups: ["model-a@low", "model-a@high", "model-a"].map(parseSetup) };
+    const results = await runSigns(only, { ...deps(), read });
+    expect(levels).toEqual([["model-a", "low"], ["model-a", "high"], ["model-a", undefined]]);
+    expect(results.map((r) => r.model)).toEqual(["model-a@low", "model-a@high", "model-a"]);
+    for (const name of ["model-a@low", "model-a@high", "model-a"]) {
+      expect(existsSync(join(options.resultsDir, `one.jpg/${name}.high.json`))).toBe(true);
+    }
+    const page = readFileSync(join(options.resultsDir, "index.html"), "utf8");
+    expect(page).toContain("<h3>model-a@low</h3>");
+    expect(page).toContain('src="one.jpg/model-a%40low.high.overlay.jpg"');
+    expect((await runSigns(only, { ...deps(), read })).every((r) => r.ok && r.cached)).toBe(true);
+  });
+
+  // The limit belongs to the model, so asking again at another level would only waste time.
+  test("skips every thinking level of a model that hit its limit", async () => {
+    const setups = ["model-a@low", "model-a@high", "model-b"].map(parseSetup);
+    await runSigns({ ...options, only: "one.jpg", setups }, deps(async (model) => {
+      if (model === "model-a") throw new ModelUnavailableError("daily limit");
+      return answer();
+    }));
+    expect(calls).toEqual(["model-a", "model-b"]);
   });
 
   test("puts the right answers on the page, and never gives them to Gemini", async () => {
@@ -116,7 +150,7 @@ describe("runSigns", () => {
   });
 
   test("a failed reading becomes a row, isn't saved, and is tried again next time", async () => {
-    const only = { ...options, only: "one.jpg", models: ["model-a"] };
+    const only = { ...options, only: "one.jpg", setups: [parseSetup("model-a")] };
     const failed = await runSigns(only, deps(async () => { throw new Error("boom"); }));
     expect(failed).toEqual([{ ok: false, photo: "one.jpg", model: "model-a", error: "boom" }]);
     expect((await runSigns(only, deps()))[0]).toMatchObject({ ok: true, cached: false });
@@ -149,15 +183,17 @@ describe("runSigns", () => {
   });
 });
 
-test("the cache key changes with the photo, model, resolution and prompt", () => {
+test("the cache key changes with the photo, model, thinking level, resolution and prompt", () => {
   const base = { photo: Buffer.from("a"), model: "m", resolution: "high" as const, fingerprint: "f" };
   const keys = [
     base,
     { ...base, photo: Buffer.from("b") },
     { ...base, model: "n" },
+    { ...base, thinking: "low" as const },
+    { ...base, thinking: "high" as const },
     { ...base, resolution: "ultra_high" as const },
     { ...base, fingerprint: "g" },
   ].map(cacheKey);
-  expect(new Set(keys).size).toBe(5);
+  expect(new Set(keys).size).toBe(7);
   expect(cacheKey({ ...base })).toBe(keys[0]);
 });

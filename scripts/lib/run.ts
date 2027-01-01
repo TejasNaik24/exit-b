@@ -4,18 +4,21 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MissingKeyError } from "../../lib/gemini";
 import { findBackup } from "../../lib/sign/backup";
-import { ModelUnavailableError, readerFingerprint, SignReadError, type readSign, type Resolution } from "../../lib/sign/readSign";
+import {
+  ModelUnavailableError, readerFingerprint, SignReadError, type readSign, type Resolution, type ThinkingLevel,
+} from "../../lib/sign/readSign";
 import { findRoute } from "../../lib/sign/route";
 import { parseSign, type Sign } from "../../lib/sign/schema";
 import { drawOverlay } from "./overlay";
 import { isPhoto, preparePhoto, type Photo } from "./photo";
 import { buildPage, type Result } from "./report";
+import type { Setup } from "./setup";
 import type { TestSign } from "./testSet";
 
 export type RunOptions = {
   photosDir: string;
   resultsDir: string;
-  models: string[];
+  setups: Setup[];
   only?: string;
   delayMs: number;
   resolution: Resolution;
@@ -32,6 +35,7 @@ type Dependencies = {
 type Saved = {
   key: string;
   model: string;
+  thinking?: ThinkingLevel;
   resolution: Resolution;
   readAt: string;
   seconds: number;
@@ -40,9 +44,11 @@ type Saved = {
   reading: unknown;
 };
 
-export function cacheKey(parts: { photo: Buffer; model: string; resolution: Resolution; fingerprint: string }): string {
+export function cacheKey(parts: {
+  photo: Buffer; model: string; thinking?: ThinkingLevel; resolution: Resolution; fingerprint: string;
+}): string {
   return createHash("sha256")
-    .update(JSON.stringify([parts.model, parts.resolution, parts.fingerprint]))
+    .update(JSON.stringify([parts.model, parts.thinking ?? null, parts.resolution, parts.fingerprint]))
     .update(parts.photo)
     .digest("hex");
 }
@@ -64,9 +70,9 @@ async function findPhotos({ photosDir, only }: RunOptions): Promise<string[]> {
   return [only];
 }
 
-/** Reads every photo with every model, saves what it finds, and builds results/index.html. */
+/** Reads every photo with every setup, saves what it finds, and builds results/index.html. */
 export async function runSigns(options: RunOptions, { read, sleep, log }: Dependencies): Promise<Result[]> {
-  const { photosDir, resultsDir, models, delayMs, resolution } = options;
+  const { photosDir, resultsDir, setups, delayMs, resolution } = options;
   const photos = await findPhotos(options);
   const results: Result[] = [];
   const unavailable = new Map<string, string>();
@@ -84,14 +90,14 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
     } catch (error) {
       const message = `Couldn't open this photo: ${(error as Error).message}`;
       log(`${photo}: ${message}`);
-      results.push(...models.map((model): Result => ({ ok: false, photo, model, error: message })));
+      results.push(...setups.map(({ name }): Result => ({ ok: false, photo, model: name, error: message })));
       continue;
     }
 
-    for (const model of models) {
-      const name = `${model.replace(/[^\w.-]/g, "_")}.${resolution}`;
+    for (const { name: setup, model, thinking } of setups) {
+      const name = `${setup.replace(/[^\w.@-]/g, "_")}.${resolution}`;
       // Keyed on the original photo, so a new version of sips or sharp doesn't spend quota again.
-      const key = cacheKey({ photo: original, model, resolution, fingerprint: readerFingerprint });
+      const key = cacheKey({ photo: original, model, thinking, resolution, fingerprint: readerFingerprint });
       try {
         let result = await load(join(folder, `${name}.json`), key);
         const cached = result !== null;
@@ -100,28 +106,29 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
           if (reason) throw new Error(`Skipped: ${reason}`);
           if (hasCalled) await sleep(delayMs);
           hasCalled = true;
-          log(`${photo}: reading with ${model}...`);
-          const { sign, raw, ms, calls } = await read({ data: prepared.data, mimeType: "image/jpeg" }, model, { resolution });
+          log(`${photo}: reading with ${setup}...`);
+          const image = { data: prepared.data, mimeType: "image/jpeg" };
+          const { sign, raw, ms, calls } = await read(image, model, { resolution, thinking });
           result = { sign, seconds: ms / 1000 };
           const saved: Saved = {
-            key, model, resolution, readAt: new Date().toISOString(), seconds: result.seconds, calls, reading: raw,
+            key, model, thinking, resolution, readAt: new Date().toISOString(), seconds: result.seconds, calls, reading: raw,
           };
           await writeFile(join(folder, `${name}.json`), JSON.stringify(saved, null, 2));
         }
         const { sign, seconds } = result;
-        const green = findRoute(sign, prepared, { ignorePrinted: true });
+        const green = findRoute(sign, prepared);
         const backup = green && findBackup(sign, prepared, green);
         const overlay = `${photo}/${name}.overlay.jpg`;
         await drawOverlay(join(folder, "photo.jpg"), prepared, sign, { green, backup }, join(resultsDir, overlay));
-        log(`${photo}: ${model} ${cached ? "already saved" : `took ${seconds.toFixed(1)} s`}`);
-        results.push({ ok: true, photo, model, seconds, cached, sign, green, backup, overlay });
+        log(`${photo}: ${setup} ${cached ? "already saved" : `took ${seconds.toFixed(1)} s`}`);
+        results.push({ ok: true, photo, model: setup, seconds, cached, sign, green, backup, overlay });
       } catch (error) {
         if (error instanceof MissingKeyError) throw error;
         const { message } = error as Error;
         if (error instanceof ModelUnavailableError) unavailable.set(model, message);
         if (error instanceof SignReadError) await writeFile(join(folder, `${name}.failed.txt`), error.rawText);
-        log(`${photo}: ${model} failed. ${message}`);
-        results.push({ ok: false, photo, model, error: message });
+        log(`${photo}: ${setup} failed. ${message}`);
+        results.push({ ok: false, photo, model: setup, error: message });
       }
     }
   }

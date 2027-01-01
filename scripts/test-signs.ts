@@ -4,9 +4,10 @@ import { readSign } from "../lib/sign/readSign";
 import { fail, loadEnv } from "./lib/env";
 import { TABLE_HEAD, tableRow } from "./lib/report";
 import { runSigns } from "./lib/run";
+import { parseSetup } from "./lib/setup";
 import { testSet } from "./lib/testSet";
 
-const DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-helium";
+const DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-helium";
 
 async function main() {
   loadEnv();
@@ -18,10 +19,10 @@ async function main() {
       resolution: { type: "string", default: "high" },
     },
   });
-  const models = values.models.split(",").map((model) => model.trim()).filter(Boolean);
+  const setups = values.models.split(",").map((name) => name.trim()).filter(Boolean).map(parseSetup);
   const delay = Number(values.delay);
   const { resolution } = values;
-  if (models.length === 0) throw new Error("--models needs at least one model ID");
+  if (setups.length === 0) throw new Error("--models needs at least one model ID");
   if (!(delay >= 0)) throw new Error("--delay needs a number of seconds");
   if (resolution !== "high" && resolution !== "ultra_high") {
     throw new Error("--resolution must be high or ultra_high");
@@ -31,7 +32,7 @@ async function main() {
     {
       photosDir: resolve("test-signs"),
       resultsDir: resolve("results"),
-      models,
+      setups,
       only: values.only,
       delayMs: delay * 1000,
       resolution,
