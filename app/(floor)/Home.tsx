@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useAloud } from "@/components/Aloud";
 import { Credit } from "@/components/Credit";
 import { Floor } from "@/components/Floor";
 import { ProblemNote } from "@/components/ProblemNote";
@@ -10,6 +11,7 @@ import { ChoosePhoto, TakePhoto } from "@/components/TakePhoto";
 import { useFirstFlip } from "@/components/useFirstFlip";
 import { useIsReached } from "@/components/useIsReached";
 import { type SampleFloor, useSampleFloor } from "@/components/useSampleFloor";
+import { directionsAloud } from "@/lib/aloud";
 import { findSample, SAMPLES } from "@/lib/samples";
 import type { Answers } from "@/lib/samples.server";
 import { GREY } from "@/lib/scene/look";
@@ -84,9 +86,10 @@ type TopProps = { hotel: SampleFloor | null; answers: Answers; isOn: boolean; is
 function Top({ hotel, answers, isOn, isCovered, children }: TopProps) {
   const [photoAt, holdPhoto] = useState<Element | null>(null);
   const [show, setShow] = useState<"photo" | "build" | "floor">("photo");
-  const { says, floor: { onBuilt, ...flip } } = useFirstFlip(false, !isCovered);
+  const { says, isBlocked, isTheirs, button: block, floor: { onBuilt, ...flip } } = useFirstFlip(false, !isCovered);
   const { photo } = findSample("hotel")!;
   const directions = says.isBlocked ? answers.blocked : answers.normal;
+  useAloud(isTheirs ? directionsAloud(isBlocked ? answers.blocked : answers.normal, { isBlocked, noStairs: false }) : "");
   /** It stays behind the next section while that slides over it. So the Tab key could go to buttons nobody sees. */
   const comeBack = ({ target }: React.FocusEvent) => {
     if (scrollY > 0 && target.matches(":focus-visible")) scrollTo({ top: 0 });
@@ -95,8 +98,8 @@ function Top({ hotel, answers, isOn, isCovered, children }: TopProps) {
     <section className="h-[200vh]" onFocus={comeBack}>
       <div className="sticky top-0 grid h-screen grid-cols-[360px_1fr]">
         <div className="grid content-center gap-4 p-6">
-          <h1 className="text-4xl font-semibold">Snap the evacuation map on the wall. See the way out.</h1>
-          <p>And another one when it’s blocked.</p>
+          <h1 className="text-4xl font-semibold">Snap the evacuation map on the wall and see the way out.</h1>
+          <p>And if it’s blocked, another way out.</p>
           {children}
           <p>{NOTICES.practice}</p>
           <p>No map nearby? Open one of these.</p>
@@ -110,7 +113,12 @@ function Top({ hotel, answers, isOn, isCovered, children }: TopProps) {
               {({ text, kind, letter, isClosed }) => <span className="block rounded-sm px-1.5 py-0.5 text-xs text-white" style={{ background: kind === "you" ? GREY.you : isClosed ? GREY.blocked : letter ? GREY.wayOut : "#555" }}>{text}</span>}
             </Floor>
           )}
-          {show === "floor" && directions && <p className="absolute bottom-6 left-6">{directions.lead} <b className="text-3xl">{directions.steps[0].big}</b></p>}
+          {show === "floor" && directions && (
+            <div className="absolute bottom-6 left-6 grid justify-items-start gap-2">
+              <p>{directions.lead} <b className="text-3xl">{directions.steps[0].big}</b></p>
+              <button className={`${button} bg-white data-down:bg-neutral-200`} {...block} />
+            </div>
+          )}
         </div>
       </div>
     </section>
