@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ALL } from "../sign/fixtures/readings";
 import { distance } from "./geometry";
-import { move, straighten } from "./straighten";
+import { move, straighten, toPixels } from "./straighten";
 import { tidy } from "./tidy";
 import type { XY } from "./types";
 
@@ -45,9 +45,7 @@ describe("tidy", () => {
 
   const readings = ALL.map(({ name, sign, size }) => {
     const { toFloor } = straighten(sign.mapCorners, size);
-    const before = new Map(
-      sign.nodes.map(({ id, point: [y, x] }) => [id, move(toFloor, { x: (x / 1000) * size.width, y: (y / 1000) * size.height })]),
-    );
+    const before = new Map(sign.nodes.map(({ id, point }) => [id, move(toFloor, toPixels(point, size))]));
     const hallways = sign.edges.map(({ from, to }): [string, string] => [from, to]);
     return { name, before, hallways, after: tidy(before, hallways) };
   });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ALL, reading } from "../sign/fixtures/readings";
 import type { Point, Sign } from "../sign/schema";
-import { move, straighten } from "./straighten";
+import { move, straighten, toPixels } from "./straighten";
 import type { XY } from "./types";
 
 const PHOTO = { width: 1600, height: 1200 };
@@ -83,8 +83,8 @@ describe("straighten", () => {
     expect(Math.min(straight.width, straight.depth)).toBeGreaterThan(10);
 
     const points = [...sign.nodes.map(({ point }) => point), ...sign.doors.map(({ point }) => point)];
-    for (const [y, x] of points) {
-      const pixel = { x: (x / 1000) * size.width, y: (y / 1000) * size.height };
+    for (const point of points) {
+      const pixel = toPixels(point, size);
       const floor = move(straight.toFloor, pixel);
       const back = move(straight.toPhoto, floor);
       expect(Math.hypot(back.x - pixel.x, back.y - pixel.y)).toBeLessThan(0.5);

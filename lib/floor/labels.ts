@@ -1,0 +1,112 @@
+import type { Rect, Size, XY } from "./types";
+
+/**
+ * `at` is the pixel it belongs to, or null if that's behind the camera.
+ * A label that `must` be seen may also stand further away.
+ */
+export type Label = { id: string; at: XY | null; size: Size; must: boolean };
+
+/** `x` and `y` are the top left corner. `spot` is null if there was no room, so it's hidden. */
+export type Placed = { id: string; x: number; y: number; spot: number | null };
+
+export type Space = {
+  /** What no panel covers. */
+  free: Rect;
+  /** Nothing may cover these, like the dot. */
+  keepClear: Rect[];
+  /** Labels would rather not cover these. */
+  lines: XY[][];
+  /** Where the labels are now. They stay in their spot while there's room, so they don't jump while the floor moves. */
+  before: Placed[];
+};
+
+// Screen pixels.
+const GAP = 4;
+const TO_EDGE = 6;
+const OFF_SCREEN = 24;
+const DISTANCES = [12, 24, 42, 64, 90, 120];
+const NEAR = 2; // Only the first distances, for labels that can be left out.
+const LINE_COST = 0.35; // For each pixel of line it covers.
+
+/**
+ * All sides a label can stand on. `in` is the point of the label that is closest to its place, from 0 to 1.
+ * `to` is the way from the place to there. Above looks best, because signs hang above doors.
+ */
+const SIDES: { in: [number, number]; to: [number, number]; cost: number }[] = [
+  { in: [0.5, 1], to: [0, -1], cost: 0 },
+  { in: [0.15, 1], to: [0, -1], cost: 3 },
+  { in: [0.85, 1], to: [0, -1], cost: 3 },
+  { in: [0, 1], to: [0.7, -0.7], cost: 4 },
+  { in: [1, 1], to: [-0.7, -0.7], cost: 4 },
+  { in: [0, 0.5], to: [1, 0], cost: 5 },
+  { in: [1, 0.5], to: [-1, 0], cost: 5 },
+  { in: [0.5, 0], to: [0, 1], cost: 9 },
+  { in: [0, 0], to: [0.7, 0.7], cost: 10 },
+  { in: [1, 0], to: [-0.7, 0.7], cost: 10 },
+  { in: [0.15, 0], to: [0, 1], cost: 11 },
+  { in: [0.85, 0], to: [0, 1], cost: 11 },
+];
+
+/** Finds a spot for every label, the most important one first. No two touch. */
+export function placeLabels(labels: Label[], { free, keepClear, lines, before }: Space): Placed[] {
+  const taken = [...keepClear];
+  return labels.map(({ id, at, size, must }) => {
+    const spot = at && isIn(at, free) ? bestSpot(at) : null;
+    if (!at || spot === null) return { id, x: 0, y: 0, spot: null };
+    const box = boxAt(spot, at, size);
+    taken.push(box);
+    return { id, x: box.x, y: box.y, spot };
+
+    function bestSpot(at: XY): number | null {
+      const isFree = (box: Rect) => fitsIn(box, free) && taken.every((other) => !touch(box, other));
+      const last = before.find((one) => one.id === id)?.spot ?? null;
+      if (last !== null && isFree(boxAt(last, at, size))) return last;
+
+      let best: { spot: number; cost: number } | null = null;
+      for (let spot = 0; spot < SIDES.length * (must ? DISTANCES.length : NEAR); spot++) {
+        let cost = SIDES[spot % SIDES.length].cost + DISTANCES[Math.floor(spot / SIDES.length)];
+        if (best && cost >= best.cost) continue;
+        const box = boxAt(spot, at, size);
+        if (!isFree(box)) continue;
+        for (const line of lines) cost += LINE_COST * lengthInside(line, box);
+        if (!best || cost < best.cost) best = { spot, cost };
+      }
+      return best && best.spot;
+    }
+  });
+}
+
+function boxAt(spot: number, at: XY, size: Size): Rect {
+  const side = SIDES[spot % SIDES.length];
+  const away = DISTANCES[Math.floor(spot / SIDES.length)];
+  return { x: at.x + side.to[0] * away - side.in[0] * size.width, y: at.y + side.to[1] * away - side.in[1] * size.height, ...size };
+}
+
+const isIn = ({ x, y }: XY, { x: left, y: top, width, height }: Rect) =>
+  x > left - OFF_SCREEN && x < left + width + OFF_SCREEN && y > top - OFF_SCREEN && y < top + height + OFF_SCREEN;
+
+const fitsIn = (p: Rect, q: Rect) =>
+  p.x >= q.x + TO_EDGE && p.y >= q.y + TO_EDGE && p.x + p.width <= q.x + q.width - TO_EDGE && p.y + p.height <= q.y + q.height - TO_EDGE;
+
+const touch = (p: Rect, q: Rect) =>
+  p.x < q.x + q.width + GAP && q.x < p.x + p.width + GAP && p.y < q.y + q.height + GAP && q.y < p.y + p.height + GAP;
+
+/** How much of a line is inside a box. */
+function lengthInside(line: XY[], { x, y, width, height }: Rect) {
+  let length = 0;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    let [from, to] = [0, 1];
+    for (const [start, step, low, high] of [[a.x, b.x - a.x, x, x + width], [a.y, b.y - a.y, y, y + height]]) {
+      if (step === 0) {
+        if (start < low || start > high) to = -1;
+        continue;
+      }
+      const ends = [(low - start) / step, (high - start) / step];
+      from = Math.max(from, Math.min(...ends));
+      to = Math.min(to, Math.max(...ends));
+    }
+    if (to > from) length += (to - from) * Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  return length;
+}

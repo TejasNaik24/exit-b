@@ -1,18 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { ALL, reading } from "../sign/fixtures/readings";
 import { findRoute } from "../sign/route";
-import type { Sign } from "../sign/schema";
 import { buildFloor } from "./build";
-import { boxAlong, cut, distance, fromLine } from "./geometry";
+import { distance, fromLine } from "./geometry";
 import { move, straighten, toPixels } from "./straighten";
+import { isClear, signWith, SIZE } from "./testing";
 import type { Floor, Wall, XY } from "./types";
 
 const floors = ALL.map((one) => ({ ...one, floor: buildFloor(one.sign, one.size, null) }));
 const floorOf = (name: string) => floors.find((one) => one.name.startsWith(name))!;
 
 const length = ({ a, b }: Wall) => distance(a, b);
-const isClear = (walls: Wall[], line: Wall, side: number, longer = 0) =>
-  walls.every((wall) => cut(wall, boxAlong(line, side, longer)).reduce((sum, piece) => sum + length(piece), 0) > length(wall) - 1e-6);
 /** Nobody bumps into a wall in this opening. */
 const isOpen = (walls: Wall[], { at, angle }: { at: XY; angle: number }, half = 0.3) => {
   const end = (way: number): XY => ({ x: at.x + Math.cos(angle) * half * way, y: at.y + Math.sin(angle) * half * way });
@@ -24,18 +22,6 @@ const toHallway = (floor: Floor, p: XY) =>
     const past = Math.max(0, -along, along - length(hallway));
     return Math.hypot(past, right);
   }));
-
-/** A sign made of points [x, y] and hallways like "A-B". */
-function signWith(points: Record<string, [number, number]>, edges: string[], exits: string[]): Sign {
-  return {
-    isEvacuationMap: true, floorLabel: null, mapCorners: null, youAreHere: null, insideRoom: null,
-    nodes: Object.entries(points).map(([id, [x, y]]) => {
-      return { id, point: [y, x], kind: exits.includes(id) ? "exit" : "junction", label: null, needsStairs: null };
-    }),
-    edges: edges.map((pair) => ({ from: pair.split("-")[0], to: pair.split("-")[1] })),
-    doors: [], printedRoutes: [], unsure: [], warnings: [], dropped: { doors: 0, printedRoutes: [] },
-  };
-}
 
 describe("buildFloor", () => {
   test.each(floors)("$name: every number is a real number", ({ floor }) => {
@@ -128,8 +114,8 @@ describe("exits", () => {
 
   test("sit in the wall when Gemini saw them in the middle of a hallway", () => {
     // A hallway from left to right, and an exit only 1 unit below its middle.
-    const sign = signWith({ A: [100, 300], J: [500, 300], B: [900, 300], E: [500, 316] }, ["A-J", "J-B", "J-E"], ["E"]);
-    const { exits } = buildFloor(sign, { width: 1600, height: 1000 }, null);
+    const sign = signWith({ A: [100, 300], J: [500, 300], B: [900, 300], E: [500, 316] }, "A-J J-B J-E", { exits: ["E"] });
+    const { exits } = buildFloor(sign, SIZE, null);
     expect(exits[0].at.x).toBeCloseTo(50);
     expect(exits[0].at.y).toBeCloseTo((300 / 1000) * 62.5 + 1.5);
   });

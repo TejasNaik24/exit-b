@@ -83,3 +83,55 @@ export type Floor = {
   /** The same things where Gemini saw them. The floor starts out like this, and folds back to it. */
   seen: { hallways: [XY, XY][]; doors: XY[]; exits: XY[]; start: XY | null };
 };
+
+/** A way out as it is drawn on the floor. */
+export type Line = {
+  /** From where you stand to the door of the exit, with rounded corners. */
+  points: XY[];
+  /** The same points where Gemini saw them. */
+  seen: XY[];
+  /** How far you have walked at each point. Counted along the middle of the hallway, so a rounded corner saves nothing. */
+  walked: number[];
+  length: number;
+  /** The first part, from a room to the hallway. 0 if you stand in a hallway. */
+  room: number;
+  /** Which part each step of the route covers, as distances walked. */
+  stretches: [number, number][];
+};
+
+/** How far every place is from where you stand, along the hallways. */
+export type Wave = {
+  /** The furthest it gets. */
+  reach: number;
+  /** Pieces of hallway. The wave runs through each one from `a` to `b`. */
+  hallways: { a: XY; b: XY; atA: number; atB: number }[];
+  /** When it gets to each exit, by ID. Exits it can't reach are missing. */
+  exits: Record<string, number>;
+};
+
+/** What is in the way. `angle` is the direction you walk there, `along` how far it is. */
+export type Blockage = { at: XY; angle: number; along: number; onExit: boolean };
+
+/** How someone looks at the floor. */
+export type View = {
+  /** In radians. 0 is the way the sign hangs on the wall. */
+  turn: number;
+  /** In radians. 0 is straight from above. */
+  tilt: number;
+  /** 1 shows everything. */
+  zoom: number;
+  /** The place on the floor that stays where it is while zooming. */
+  focus: XY;
+};
+
+/** x is right and y is up. z comes toward the viewer, so it's the floor's y. */
+export type Camera = {
+  position: XYZ;
+  right: XYZ;
+  up: XYZ;
+  back: XYZ;
+  /** In radians, over the full height of the screen. */
+  fov: number;
+  /** How far the picture is shifted, in screen pixels, so that it's in the middle of the free space. */
+  offset: [number, number];
+};
