@@ -12,6 +12,7 @@ import { grip } from "@/lib/motion/grip";
 import { createHand, type Hand, type HandStep } from "@/lib/motion/hand";
 import type { Plan, Says, Wish } from "@/lib/motion/ways";
 import { fitLook, type Look } from "@/lib/scene/look";
+import { NOTICES } from "@/lib/words";
 import { useTheater } from "./FloorTheater";
 
 export type { Says, Wish };
@@ -228,7 +229,7 @@ export function Floor({
   }, [signs]);
 
   return (
-    <div ref={space} className={className} tabIndex={canTurn ? 0 : undefined}>
+    <div ref={space} className={className} {...(canTurn && { tabIndex: 0, role: "group", "aria-label": NOTICES.keys })}>
       <div ref={layer} aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
         {signs.map((sign) => (
           <div key={sign.id} data-sign={sign.id} data-kind={sign.kind} className="absolute left-0 top-0 w-max not-data-up:invisible">

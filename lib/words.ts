@@ -14,6 +14,8 @@ export const NOTICES = {
   facing: "Start facing the map.",
   slow: "Still working. This map takes longer than most.",
   flat: "This browser can't show the floor in 3D, so here's the map with your way drawn on it.",
+  /** For screen readers. The way itself is in the directions. */
+  keys: "The floor. Shift and the arrow keys turn it, plus and minus zoom, and zero goes back to the start.",
 } as const;
 
 /** The three steps from a photo to the floor. */
