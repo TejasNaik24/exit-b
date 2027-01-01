@@ -95,7 +95,7 @@ function Top({ hotel, isOn, children }: { hotel: SampleFloor | null; isOn: boole
         </div>
         <div className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element -- The 3D floor needs exactly this file. */}
-          <img ref={holdPhoto} src={photo.src} width={photo.width} height={photo.height} alt="A photo of an evacuation map on a wall" className="relative -z-1 ml-auto mr-6 mt-20 w-2/5" />
+          <img ref={holdPhoto} fetchPriority="high" src={photo.src} width={photo.width} height={photo.height} alt="A photo of an evacuation map on a wall" className="relative -z-1 ml-auto mr-6 mt-20 w-2/5" />
           {isOn && hotel && photoAt && (
             <Floor plan={hotel.plan} photo={hotel.photo} light={hotel.light} look={GREY} show={show} photoAt={photoAt} className="absolute inset-4 top-40 p-8" onReady={() => setShow((now) => (now === "photo" ? "build" : now))} onBuilt={() => { setShow("floor"); onBuilt(); }} {...flip}>
               {({ text, kind, letter, isClosed }) => <span className="block rounded-sm px-1.5 py-0.5 text-xs text-white" style={{ background: kind === "you" ? GREY.you : isClosed ? GREY.blocked : letter ? GREY.wayOut : "#555" }}>{text}</span>}
