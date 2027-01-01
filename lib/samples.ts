@@ -71,8 +71,13 @@ export const loadReading = (id: SampleId, signal?: AbortSignal) => load<Sign>(id
 /** What our own code found in the photo of a sample. */
 export const loadPicture = (id: SampleId, signal?: AbortSignal) => load<Picture>(id, "picture.json", signal);
 
-async function load<T>(id: SampleId, file: string, signal?: AbortSignal): Promise<T> {
+/** The photo itself, to build the floor from or to have it read live. */
+export const loadPhoto = (id: SampleId, signal?: AbortSignal) => get(id, "photo.jpg", signal).then((answer) => answer.blob());
+
+const load = async <T>(id: SampleId, file: string, signal?: AbortSignal): Promise<T> => (await get(id, file, signal)).json();
+
+async function get(id: SampleId, file: string, signal?: AbortSignal): Promise<Response> {
   const answer = await fetch(`/samples/${id}/${file}`, { signal });
   if (!answer.ok) throw new Error(`${file} is missing for the sample "${id}"`);
-  return answer.json();
+  return answer;
 }

@@ -51,7 +51,8 @@ export function timetable(sign: Sign, { rhythm = ASSUMED_RHYTHM, headings = [], 
   return [{ at: 0, event: { type: "start" } }, ...middle, { at: 1, event: lastEvent(sign) }];
 }
 
-function wait(ms: number, signal?: AbortSignal): Promise<void> {
+/** An abort ends it at once, too. */
+export function wait(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (ms <= 0 || signal?.aborted) return resolve();
     const timer = setTimeout(done, ms);
