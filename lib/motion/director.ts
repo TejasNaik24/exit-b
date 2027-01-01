@@ -20,6 +20,8 @@ export type Frame = {
   isBuilt: boolean;
   /** Whether another picture is needed after this one. */
   isMoving: boolean;
+  /** Everything is where it belongs. At most the pattern on the lines still moves. */
+  isStill: boolean;
 };
 
 export type Director = {
@@ -140,6 +142,7 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
         isPhoto: state !== "floor" && ms === 0,
         isBuilt: state === "floor" || (state === "shot" && ms >= SHOT_MS),
         isMoving: !still && (isBusy || speed > 0),
+        isStill: still || !isBusy,
       };
     },
   };

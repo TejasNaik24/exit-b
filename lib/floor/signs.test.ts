@@ -24,6 +24,22 @@ describe("signsOn", () => {
     expect(closed.map(({ text, letter }) => [text, letter])).toEqual([["Exit A closed", "A"]]);
   });
 
+  test("says where the hallway is blocked, if the design wants that", () => {
+    const hotel = plan("second/01");
+    const signs = signsOn(hotel, hotel.ways, true, true);
+    expect(signs.slice(0, 4).map(({ kind, text }) => [kind, text])).toEqual([["you", "You"], ["exit", "Exit A closed"], ["exit", "Exit B"], ["blocked", "Blocked"]]);
+    expect(signs[3].at).toEqual(hotel.ways.blocked.blockage!.at);
+    // It's in the list before that too, so the others leave room for it and don't jump.
+    expect(signsOn(hotel, hotel.ways, false, true)[3].text).toBe("Blocked");
+    expect(signsOn(hotel, hotel.ways, true).some(({ kind }) => kind === "blocked")).toBe(false);
+  });
+
+  test("something right at the exit's door needs no second sign", () => {
+    const there = plan("first/15");
+    expect(there.ways.blocked.blockage!.onExit).toBe(true);
+    expect(signsOn(there, there.ways, true, true).some(({ kind }) => kind === "blocked")).toBe(false);
+  });
+
   test("without stairs, an exit you can't use has no letter", () => {
     const apartments = plan("second/02");
     const signs = signsOn(apartments, apartments.stepFree, false);
@@ -34,7 +50,7 @@ describe("signsOn", () => {
   test.each(ALL)("$name: every sign has its own ID and a place", ({ name }) => {
     const each = plan(name);
     for (const ways of [each.ways, each.stepFree]) {
-      const signs = signsOn(each, ways, ways.a !== null);
+      const signs = signsOn(each, ways, ways.a !== null, true);
       expect(new Set(signs.map(({ id }) => id)).size).toBe(signs.length);
       for (const { at, text } of signs) {
         expect(Number.isFinite(at.x + at.y)).toBe(true);

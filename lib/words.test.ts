@@ -3,7 +3,7 @@ import { planOf } from "./motion/ways";
 import type { ReadErrorCode } from "./reading/events";
 import type { Problem } from "./reading/session";
 import { SAVED } from "./sign/fixtures/readings";
-import { backAt, bigWords, clock, countWords, floorName, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, whereAreYou } from "./words";
+import { backAt, bigWords, blockWords, clock, countWords, floorName, leadsTo, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, whereAreYou } from "./words";
 
 const CODES: ReadErrorCode[] = ["daily_limit", "busy", "region", "too_slow", "no_connection", "not_a_map", "unusable", "photo_too_big", "bad_photo", "server"];
 const PROBLEMS: Problem[] = ["heic", "cant_open", "too_small", "only_a_link", "still_reading"];
@@ -17,13 +17,13 @@ const messages = [
 ];
 
 describe("every message", () => {
-  const texts = [...messages.flatMap(({ title, text }) => [title, text]), ...Object.values(NOTICES)];
+  const texts = [...messages.flatMap(({ title, text }) => [title, text]), ...Object.values(NOTICES), ...(["A", "B"] as const).map(leadsTo)];
 
   test("is short and calm, with whole sentences and no big promises", () => {
     expect(texts.length).toBeGreaterThan(40);
     for (const text of texts) {
       expect(text).toMatch(/^[A-Z].*[.?]$/);
-      expect(text).not.toMatch(/[—–!]|\.\.\.|…|\s\s|sorry|oops|please|egress|seamless|\bAI\b|revolution|save lives|school/i);
+      expect(text).not.toMatch(/[—–!'"]|\.\.\.|…|\s\s|sorry|oops|please|egress|seamless|\bAI\b|revolution|save lives|school/i);
       expect(text.length).toBeLessThanOrEqual(150);
     }
     for (const { title } of messages) expect(title.length).toBeLessThanOrEqual(50);
@@ -75,11 +75,19 @@ describe("the directions", () => {
       for (const { text } of [ways.a, ways.b, stepFree.a, stepFree.b].flatMap((way) => way?.steps ?? [])) {
         const [big, more] = [bigWords(text), moreWords(text)];
         expect(big.length, `${name}: ${big}`).toBeLessThanOrEqual(40);
-        expect(`${big}.${more && ` ${more}`}`, name).toBe(text);
+        expect(`${big}.${more && ` ${more}`}`, name).toBe(text.replaceAll("'", "’"));
       }
     }
     expect(bigWords("Go left. Pass 6 doors on your left and 8 doors on your right.")).toBe("Go left");
+    expect(bigWords("You're at the exit. Take the stairs.")).toBe("You’re at the exit");
     expect(moreWords("You're at the exit. Take the stairs.")).toBe("Take the stairs.");
+  });
+
+  test("come with where they lead, and after a blocked way also why", () => {
+    expect(leadsTo("A")).toBe("This way to Exit A.");
+    expect(leadsTo("B")).toBe("Exit A is blocked. This way to Exit B.");
+    expect(NOTICES.facing).toBe("Start facing the map on the wall."); // There's a second map on the screen.
+    expect([false, true].map(blockWords)).toEqual(["What if it’s blocked?", "Open Exit A again"]); // Not "Back to Exit A": that sounds like a direction.
   });
 });
 

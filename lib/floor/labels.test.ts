@@ -4,7 +4,7 @@ import { ALL } from "../sign/fixtures/readings";
 import { findRoute, type Route } from "../sign/route";
 import { buildFloor } from "./build";
 import { closeUp, edgesOf, fitCamera, project } from "./camera";
-import { placeBlockage } from "./blockage";
+import { BARRIER, placeBlockage } from "./blockage";
 import { atDoor, barrierBox, placeLabels, type Label, type Placed } from "./labels";
 import { drawLine } from "./line";
 import type { Floor, Rect, Size, View, XY, XYZ } from "./types";
@@ -93,12 +93,13 @@ describe("placeLabels", () => {
   });
 });
 
-test("the box around a barrier holds all of it, and not much more", () => {
+test("the box around a barrier holds all of it and its stripes on the floor, and not more", () => {
   const screen = { width: 1440, height: 900 };
   const camera = fitCamera([[0, 0, 0], [100, 0, 60]], { turn: 0.4, tilt: 0.7, zoom: 1, focus: { x: 50, y: 30 } }, screen, { x: 0, y: 0, ...screen });
   const box = barrierBox({ at: { x: 40, y: 20 }, angle: 0, along: 10, onExit: false }, 2, 1.5, camera, screen)!;
-  // You walk to the right, so it lies from y = 18 to 22.
-  const corners = [[40, 0, 18], [40, 0, 22], [40, 1.5, 18], [40, 1.5, 22]].map((p) => project(camera, p as XYZ, screen)!);
+  // You walk to the right, so it lies from y = 18 to 22. The stripes go as far along the hallway as it's wide.
+  const [near, far, high] = [40 - BARRIER.zone / 2, 40 + BARRIER.zone / 2, 1.5 * BARRIER.high];
+  const corners = [[near, 0, 18], [near, 0, 22], [far, 0, 18], [far, 0, 22], [40, high, 18], [40, high, 22]].map((p) => project(camera, p as XYZ, screen)!);
   for (const { x, y } of corners) {
     expect(x >= box.x - 0.01 && x <= box.x + box.width + 0.01 && y >= box.y - 0.01 && y <= box.y + box.height + 0.01).toBe(true);
   }

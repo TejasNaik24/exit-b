@@ -3,14 +3,18 @@ import {
   InstancedBufferAttribute, InstancedBufferGeometry, type IUniform, LinearFilter, LinearMipmapLinearFilter, Matrix3, Mesh,
   PerspectiveCamera, RedFormat, Scene, ShaderMaterial, Texture, Vector2, Vector3, Vector4, WebGLRenderer,
 } from "three";
+import { BARRIER } from "../floor/blockage";
 import { between, cornersOf, edgesOf, fitCamera } from "../floor/camera";
-import { distance } from "../floor/geometry";
+import { distance, mix } from "../floor/geometry";
+import { hallsOf } from "../floor/hall";
+import type { FloorNumber } from "../floor/rooms";
 import { layFlat, move, toFlat } from "../floor/straighten";
 import { swingOf, swingOut, type Swing } from "../floor/swing";
-import type { Blockage, Camera, Floor, FloorExit, Line, PaperLight, Rect, Size, View, Wave, XY, XYZ } from "../floor/types";
+import type { Blockage, Camera, Floor, FloorExit, Line, PaperLight, Rect, Size, View, Wall, Wave, XY, XYZ } from "../floor/types";
 import type { Moment } from "../motion/moment";
 import { createDaylight, type Daylight } from "./daylight";
 import { measureEdge } from "./edge";
+import { type Font, fontIsThere, type Letters, lettersOf } from "./letters";
 import { type Look, rgbOf } from "./look";
 import { ribbon, type Strip } from "./ribbon";
 import * as shaders from "./shaders";
@@ -27,6 +31,9 @@ export type Play = {
   light: PaperLight | null;
   wave: Wave | null;
   look: Look;
+  /** The rooms' numbers, for a look that has a color for them. */
+  numbers?: FloorNumber[];
+  font?: Font;
 };
 
 export type Shot = {
@@ -87,6 +94,7 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
   let screen: Size = { width: 1, height: 1 };
   let set: (ReturnType<typeof build> & { prepared?: Promise<unknown> }) | null = null;
 
+  let loads = 0;
   let isGone = false;
   const lost = () => {
     isGone = true;
@@ -113,6 +121,7 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
   }
 
   const clear = () => {
+    loads++;
     const old = set;
     set = null;
     scene.clear();
@@ -125,6 +134,9 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
     clear: () => void clear(),
     async load(play) {
       void clear();
+      const own = loads;
+      if (play.numbers?.length && play.font) await fontIsThere(play.font, play.numbers.map(({ text }) => text).join(""));
+      if (own !== loads) return; // Another one came, or it was cleared.
       const next: NonNullable<typeof set> = (set = build(play, renderer, scene));
       await (next.prepared = renderer.compileAsync(scene, eye));
       if (set === next) next.warmUp();
@@ -157,7 +169,7 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
 }
 
 /** Everything on the stage for one sign. */
-function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLRenderer, scene: Scene) {
+function build({ floor, photo, size, light, wave, look, numbers = [], font }: Play, renderer: WebGLRenderer, scene: Scene) {
   const { straight, outline } = floor;
   const photoCorners = cornersOf(size).map(([x, , z]) => move(layFlat(straight), { x, y: z }));
   // What Gemini saw lies on the photo, and the photo isn't straight yet.
@@ -204,9 +216,21 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   };
 
   // What you see first: the photo, and the map that comes off it.
-  const ground = put(keep(quad(region)), material(shaders.ground, { uCast: new Vector2(look.cast, shadowOf(look)) }, see), 0);
+  const ground = put(keep(quad(region)), material(shaders.ground, { uCast: new Vector2(look.cast, shadowOf(look)), uNear: look.nearShadow ?? 0.28 }, see), 0);
   const paper = put(keep(photoGeometry(size, photoCorners)), material(shaders.photo, {}, see), 1);
-  put(keep(sheetGeometry(straight, seenAt, size, region)), material(shaders.sheet, {}, { transparent: true }), 2);
+  const net = (rows: XY[][][], height: number) => keep(netGeometry(rows, height, straight, seenAt, size));
+  put(net([gridOn(region)], 0), material(shaders.sheet, {}, { transparent: true }), 2);
+  // The hallways are made of the same paper, in their own color. A rib has three points, because the photo is bent.
+  if (look.hall) {
+    const ribs = hallsOf(floor).map((hall) => hall.map(([left, right]) => [left, mix(left, right, 0.5), right]));
+    put(net(ribs, 0.02), material(shaders.sheet, { uFloor: color(look.hall) }, { transparent: true, side: DoubleSide }), 2.2);
+  }
+  if (look.numbers && font && numbers.length > 0) {
+    const letters = lettersOf(numbers.map(({ text }) => text), font);
+    const picture = keep(new Texture(letters.canvas));
+    Object.assign(picture, { flipY: false, minFilter: LinearMipmapLinearFilter, anisotropy: 8, needsUpdate: true });
+    put(keep(numberGeometry(numbers, letters, seenAt)), material(shaders.numbers, { uText: picture, uColor: color(look.numbers) }, see), 2.4);
+  }
   const rim = put(keep(rimGeometry(outline)), material(shaders.rim, {}, { side: DoubleSide }));
 
   // What Gemini found.
@@ -218,8 +242,8 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   put(keep(dotGeometry(floor, seenAt, look)), material(shaders.dots, {}, { ...see, depthTest: false, side: DoubleSide }), 8);
 
   // The building.
-  const walls = keep(wallGeometry(floor));
-  const standing = put(walls, material(shaders.walls));
+  const walls = keep(wallGeometry(floor.walls, floor));
+  const standing = [put(walls, material(shaders.walls))];
   const daylight: Daylight = keep(createDaylight(renderer, shared, walls, floor, region, look));
 
   const unit = keep(new BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0));
@@ -229,6 +253,12 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   const line = (points: XY[], walked: number[]): Strip => ({ points, walked });
   const arcOf = ({ arc }: Swing) => line(arc, arc.map((_, i) => i / (arc.length - 1)));
   const open = look.swing === null ? [] : floor.doors.map((door) => swingOf(door, floor.walls));
+  // Open doors that stand there, like the walls but thinner.
+  if (look.swing !== null && look.leaf && open.length > 0) {
+    const leaves = open.map(({ leaf: [a, b] }) => ({ a, b }));
+    const own = { uWallSize: new Vector2(Math.min(0.3, look.wallWidth), look.wallHeight * look.leaf), uWallTop: color(look.swing) };
+    standing.push(put(keep(wallGeometry(leaves, floor)), material(shaders.walls, own)));
+  }
   const swings = look.swing === null ? [] : [
     { open: null, strips: open.map(arcOf), uLeast: 1, tone: look.swing },
     { open: null, strips: open.map(({ leaf }) => line(leaf, [0, 0])), uLeast: 1.75, tone: look.swing },
@@ -252,18 +282,25 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
     ways.set(line, made);
     return made;
   };
-  const blocks = new Map<Blockage, Mesh>();
+  const wide = 2 * floor.halfWidth - look.wallWidth - 0.3;
+  const area = keep(quad({ x: -0.5, y: -0.5, width: 1, height: 1 }));
+  const blocks = new Map<Blockage, { bar: Mesh; zone: Mesh<BufferGeometry, ShaderMaterial> }>();
   const blockOf = (blockage: Blockage) => {
     const known = blocks.get(blockage);
     if (known) return known;
-    const mesh = put(unit, material(shaders.box, { uColor: color(look.blocked), uStripe: color("#ffffff"), uStripes: 5 }));
-    blocks.set(blockage, mesh);
-    return mesh;
+    const { at, angle } = blockage;
+    const bar = put(unit, material(shaders.box, { uColor: color(look.blocked), uStripe: color("#ffffff"), uStripes: 5 }));
+    const zone = put(area, material(shaders.zone, { uColor: color(look.blocked), uArea: new Vector2(BARRIER.zone, wide), uAmount: 0 }, { ...see, side: DoubleSide }), 5);
+    zone.position.set(at.x, 0, at.y);
+    zone.rotation.y = -angle;
+    const made = { bar, zone };
+    blocks.set(blockage, made);
+    return made;
   };
 
   return {
     region,
-    highest: look.wallHeight + 2,
+    highest: look.wallHeight * BARRIER.high + 2,
     photo: photoCorners.map(({ x, y }): XYZ => [x, 0, y]),
     edges: edgesOf(floor, look.wallHeight),
     daylight,
@@ -284,7 +321,7 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
       ground.visible = rim.visible = moment.tilt > 0;
       found.visible = moment.drawn > 0;
       runner.visible = moment.glow > 0;
-      standing.visible = moment.walls > 0;
+      for (const mesh of standing) mesh.visible = moment.walls > 0;
 
       const shown = new Map(moment.ways.map((way) => [way.line, way]));
       for (const line of shown.keys()) wayOf(line);
@@ -298,12 +335,12 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
 
       const standingNow = new Map(moment.blockages.map(({ blockage, amount }) => [blockage, amount]));
       for (const blockage of standingNow.keys()) blockOf(blockage);
-      for (const [blockage, mesh] of blocks) {
+      for (const [blockage, { bar, zone }] of blocks) {
         const amount = standingNow.get(blockage) ?? 0;
-        const wide = 2 * floor.halfWidth - look.wallWidth - 0.3;
+        bar.visible = zone.visible = amount > 0 && moment.walls > 0;
         // It lies across, so it's turned a quarter from the way you walk.
-        mesh.visible = amount > 0 && moment.walls > 0;
-        place(mesh, blockage.at, blockage.angle + Math.PI / 2, [wide, look.wallHeight * 0.75 * amount, 0.9], -wide / 2);
+        place(bar, blockage.at, blockage.angle + Math.PI / 2, [wide, look.wallHeight * BARRIER.high * amount, BARRIER.thick], -wide / 2);
+        zone.material.uniforms.uAmount.value = amount;
       }
 
       for (const { open, mesh } of swings) {
@@ -362,28 +399,44 @@ function photoGeometry({ width, height }: Size, corners: XY[]) {
   return geometryOf({ position: [corners.flatMap(({ x, y }) => [x, y, 0]), 3], pixelAt: [[0, 0, width, 0, 0, height, width, height], 2] }, [0, 2, 1, 1, 2, 3]);
 }
 
-/** The map, and what's around it, as a net. Every knot knows where it is in the photo. */
-function sheetGeometry({ toPhoto, width, depth }: Floor["straight"], seenAt: (p: XY) => XY, size: Size, region: Rect) {
+const gridOn = ({ x, y, width, height }: Rect): XY[][] =>
+  Array.from({ length: GRID + 1 }, (_, row) => Array.from({ length: GRID + 1 }, (_, column) => ({ x: x + (column / GRID) * width, y: y + (row / GRID) * height })));
+
+/** Nets that lie on the map, row by row. Every knot knows where it is in the photo. */
+function netGeometry(nets: XY[][][], height: number, { toPhoto, width, depth }: Floor["straight"], seenAt: (p: XY) => XY, size: Size) {
   const [position, seen, photoUv, index]: number[][] = [[], [], [], []];
   const depthAt = ({ x, y }: XY) => toPhoto[6] * x + toPhoto[7] * y + toPhoto[8];
   const normal = depthAt({ x: width / 2, y: depth / 2 });
-  for (let row = 0; row <= GRID; row++) {
-    for (let column = 0; column <= GRID; column++) {
-      const at = { x: region.x + (column / GRID) * region.width, y: region.y + (row / GRID) * region.height };
+  for (const rows of nets) {
+    rows.forEach((row, r) => row.forEach((at, column) => {
+      const i = seen.length / 2;
       const inPhoto = move(toPhoto, at);
       // Far outside of a steep photo, the math flips over. There's nothing to see there anyway.
       const fine = depthAt(at) / normal > 0.15;
       const spot = fine ? seenAt(at) : at;
-      position.push(at.x, at.y, 0);
+      position.push(at.x, at.y, height);
       seen.push(spot.x, spot.y);
       photoUv.push(fine ? inPhoto.x / size.width : -1, fine ? inPhoto.y / size.height : -1);
-      if (row < GRID && column < GRID) {
-        const i = row * (GRID + 1) + column;
-        index.push(i, i + GRID + 1, i + 1, i + 1, i + GRID + 1, i + GRID + 2);
-      }
-    }
+      if (r < rows.length - 1 && column < row.length - 1) index.push(i, i + row.length, i + 1, i + 1, i + row.length, i + row.length + 1);
+    }));
   }
   return geometryOf({ position: [position, 3], seen: [seen, 2], photoUv: [photoUv, 2] }, index);
+}
+
+/** One flat picture for each number. */
+function numberGeometry(numbers: FloorNumber[], { boxes, sizes }: Letters, seenAt: (p: XY) => XY) {
+  const [position, seen, inPicture, index]: number[][] = [[], [], [], []];
+  numbers.forEach(({ at, height }, i) => {
+    for (const [right, down] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const corner = { x: at.x + (right - 0.5) * sizes[i].width * height, y: at.y + (down - 0.5) * sizes[i].height * height };
+      const spot = seenAt(corner);
+      position.push(corner.x, corner.y, 0.05);
+      seen.push(spot.x, spot.y);
+      inPicture.push(boxes[i].x + right * boxes[i].width, boxes[i].y + down * boxes[i].height);
+    }
+    index.push(...[0, 2, 1, 1, 2, 3].map((k) => i * 4 + k));
+  });
+  return geometryOf({ position: [position, 3], seen: [seen, 2], inPicture: [inPicture, 2] }, index);
 }
 
 /** The sides of the plate under the building. */
@@ -426,7 +479,7 @@ function instances(shape: BufferGeometry, attributes: Record<string, [number[], 
   return geometry;
 }
 
-function wallGeometry({ walls, start, straight }: Floor) {
+function wallGeometry(walls: Wall[], { start, straight }: Floor) {
   const from = start ?? { x: straight.width / 2, y: straight.depth / 2 };
   const away = walls.map(({ a, b }) => distance(from, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }));
   const furthest = Math.max(1, ...away);

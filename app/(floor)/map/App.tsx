@@ -10,10 +10,11 @@ import { TakePhoto } from "@/components/TakePhoto";
 import { useArrived } from "@/components/useArrived";
 import { useCaughtPhotos } from "@/components/useCaughtPhotos";
 import { useFloorScreen } from "@/components/useFloorScreen";
+import { useSkip } from "@/components/useSkip";
 import type { OpenMap } from "@/lib/reading/session";
 import { SAMPLES } from "@/lib/samples";
 import { GREY } from "@/lib/scene/look";
-import { bigWords, clock, countWords, type Help, type Message, moreWords, NOTICES, noWayOut, readingProblem, stairsWords, STEPS, whereAreYou } from "@/lib/words";
+import { bigWords, blockWords, clock, countWords, type Help, leadsTo, type Message, moreWords, NOTICES, noWayOut, readingProblem, stairsWords, STEPS, whereAreYou } from "@/lib/words";
 import { ProblemNote } from "../ProblemNote";
 
 // Everything works here, and nothing has a look yet. That comes with the direction that gets picked.
@@ -63,8 +64,9 @@ function Opened({ map, newMap, openPhoto }: { map: OpenMap; newMap(): void; open
   const hand = useRef<FloorHandle>(null);
   const { stage, sample, by, photo, reading, lines } = map;
   const isBuilding = stage === "building";
+  useSkip(stage !== "floor" && !reading.error, session.skip);
   return (
-    <main className="fixed inset-0 grid grid-cols-[360px_1fr]" onClick={({ target }) => stage !== "floor" && !(target as Element).closest("button, a, label") && session.skip()}>
+    <main className="fixed inset-0 grid grid-cols-[360px_1fr]">
       <aside className="relative z-10 flex flex-col gap-3 overflow-auto bg-white p-6">
         <p><Link href="/">Exit B</Link></p>
         {reading.error ? (
@@ -127,6 +129,7 @@ function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map
   const isLost = floor!.plan.floor.start === null;
   return (
     <>
+      {route && <p>{leadsTo(says.isBlocked ? "B" : "A")}</p>}
       {isLost ? <Says {...whereAreYou(false)} /> : route ? (
         <ol className="space-y-2 text-lg">
           {route.steps.map(({ text }, i) => (
@@ -136,12 +139,12 @@ function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map
       ) : <Says {...noWayOut(says)} />}
       <p>{NOTICES.facing}</p>
       {isPlan && <p>{NOTICES.flat}</p>}
-      <button className={button} onClick={() => set({ isBlocked: !screen.isBlocked })}>{screen.isBlocked ? "Back to Exit A" : "What if it's blocked?"}</button>
+      <button className={button} onClick={() => set({ isBlocked: !screen.isBlocked })}>{blockWords(screen.isBlocked)}</button>
       <p>{exits.map(({ letter, name, needsStairs, isTaken, isClosed }) => `Exit ${letter}${name ? `, ${name}` : ""}: ${stairsWords(needsStairs)}${isTaken ? " (this one)" : ""}${isClosed ? " closed" : ""}`).join(" / ")}</p>
       <label><input type="checkbox" checked={screen.noStairs} onChange={({ target }) => set({ noStairs: target.checked })} /> No stairs</label>
       <button className={button} onClick={() => set({ isFlat: !screen.isFlat })}>{screen.isFlat ? "Back to the floor" : "Check it against the photo"}</button>
       {screen.isTurned && <button className={button} onClick={reset}>Reset view</button>}
-      {sign.unsure.length > 0 && <details><summary>{sign.unsure.length} things Gemini wasn&apos;t sure about</summary>{sign.unsure.map((note) => <p key={note}>{note}</p>)}</details>}
+      {sign.unsure.length > 0 && <details><summary>{sign.unsure.length} things Gemini wasn’t sure about</summary>{sign.unsure.map((note) => <p key={note}>{note}</p>)}</details>}
       {sample && by !== "live" && <button className={button} onClick={() => session.openSample(sample.id, true)}>Read it live</button>}
       {!sample && by === "known" && <button className={button} onClick={session.again}>Read it again</button>}
       <p>{sample ? `Photo: ${sample.credit.author}, ${sample.credit.license.name}. ` : ""}{by === "live" ? "Read by Gemini just now" : "Saved Gemini reading"}</p>

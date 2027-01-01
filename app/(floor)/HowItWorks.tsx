@@ -7,7 +7,7 @@ import type { Says } from "@/lib/motion/ways";
 import { partsOf } from "@/lib/reading/found";
 import { findSample, type SampleId } from "@/lib/samples";
 import { GREY } from "@/lib/scene/look";
-import { bigWords, moreWords, noWayOut } from "@/lib/words";
+import { bigWords, blockWords, moreWords, noWayOut } from "@/lib/words";
 
 // One floor stays in view, and the texts scroll by next to it. The first four tell how it works. Then people try it out themselves.
 
@@ -48,20 +48,20 @@ export function HowItWorks({ hotel, isOn, ref }: { hotel: SampleFloor | null; is
         </div>
         <div ref={text(2)} className={block}>
           <h3 className="text-3xl">The map becomes a floor</h3>
-          <p>It comes off the photo and lies down. The walls rise where they&apos;re printed.</p>
+          <p>It comes off the photo and lies down. The walls rise where they’re printed.</p>
         </div>
         <div ref={text(3)} className={block}>
           <h3 className="text-3xl">You see the way out</h3>
-          {hotel?.plan.ways.a?.steps.map(({ text }, i) => <p key={i}>{text}</p>)}
+          {hotel?.plan.ways.a?.steps.map(({ text }, i) => <p key={i}>{bigWords(text)}. {moreWords(text)}</p>)}
         </div>
         <div ref={text(BLOCKED)} className={block}>
           <h2 className="text-3xl">Know two ways out</h2>
           <p>Smoke, a locked door, a crowd. Press the button, and Exit B takes you the other way.</p>
-          <button className={button} onClick={() => setIsBlocked(!isBlocked)}>{isBlocked ? "Back to Exit A" : "What if it's blocked?"}</button>
+          <button className={button} onClick={() => setIsBlocked(!isBlocked)}>{blockWords(isBlocked)}</button>
           {directions}
         </div>
         <div ref={text(NO_STAIRS)} className={block}>
-          <h2 className="text-3xl">Can&apos;t take the stairs?</h2>
+          <h2 className="text-3xl">Can’t take the stairs?</h2>
           <p>Switch on “No stairs.” The hotel has no way out like that, and Exit B says so. The office has one.</p>
           <label><input type="checkbox" checked={noStairs} onChange={({ target }) => setNoStairs(target.checked)} /> No stairs</label>
           {(["hotel", "office"] as const).map((id) => <button key={id} aria-pressed={chosen === id} className={`${button} aria-pressed:font-semibold`} onClick={() => setChosen(id)}>{findSample(id)!.name}</button>)}

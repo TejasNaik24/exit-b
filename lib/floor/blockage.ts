@@ -9,6 +9,9 @@ const ENOUGH_ROOM = 8; // With this much room on all sides, more doesn't look an
 const LEAST_ROOM = 2.5; // With less, it goes on the exit door.
 const OFF_CORNER = 1; // From where the line starts to bend.
 
+/** How big it looks. Seen from above it has to stand out, so there are stripes on the floor around it. `high` is in wall heights. */
+export const BARRIER = { high: 1.25, thick: 1, zone: 5 };
+
 /** Something in the way to Exit A, where the way to Exit B isn't touched. */
 export function placeBlockage(a: Route, b: Route | null, floor: Floor): Blockage {
   const line = drawLine(a, floor);

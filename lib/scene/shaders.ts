@@ -91,7 +91,7 @@ void main() {
   vUv = photoUv;
   vAt = position.xy;
   vec2 at = mix(seen, position.xy, uStraight);
-  gl_Position = projectionMatrix * viewMatrix * vec4(at.x, 0.0, at.y, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(at.x, position.z, at.y, 1.0);
 }`,
   fragment: /* glsl */ `
 in vec2 vUv, vAt;
@@ -126,6 +126,27 @@ void main() {
 }`,
 };
 
+/** The numbers of the rooms. They lie on the floor, and come while the printed ones go. */
+export const numbers = {
+  vertex: /* glsl */ `
+in vec2 seen;
+in vec2 inPicture;
+out vec2 vUv;
+uniform float uStraight;
+void main() {
+  vUv = inPicture;
+  vec2 at = mix(seen, position.xy, uStraight);
+  gl_Position = projectionMatrix * viewMatrix * vec4(at.x, position.z, at.y, 1.0);
+}`,
+  fragment: /* glsl */ `
+in vec2 vUv;
+out vec4 color;
+uniform sampler2D uText;
+uniform vec3 uColor;
+uniform float uClean, uDim;
+void main() { color = vec4(uColor * (1.0 - 0.6 * uDim), texture(uText, vUv).a * uClean); }`,
+};
+
 /** The soft shadow of the plate on the page. */
 export const ground = {
   vertex: /* glsl */ `
@@ -139,14 +160,14 @@ void main() {
 in vec2 vAt;
 out vec4 color;
 uniform sampler2D uEdge;
-uniform float uTrim, uPlate;
+uniform float uTrim, uPlate, uNear;
 uniform vec2 uToLight;
 uniform vec2 uCast;  // How dark the shadow away from the light is, and how long.
 ${LIGHT}
 void main() {
   float away = -texture(uEdge, regionUv(vAt)).r;
   float reach = 2.0 + 3.0 * uPlate;
-  float dark = 0.28 * pow(1.0 - clamp(away / reach, 0.0, 1.0), 2.0);
+  float dark = uNear * pow(1.0 - clamp(away / reach, 0.0, 1.0), 2.0);
   // Looks toward the light. If the building is in the way, it's in its shadow. The further away, the softer.
   float shaded = 0.0;
   for (int i = 1; uCast.x > 0.0 && i <= 20; i++) {
@@ -377,6 +398,29 @@ ${INSIDE}
 void main() {
   float away = length(vAt);
   color = vec4(mix(vec3(1.0), vTint, inside(away, 0.66)), vAlpha * inside(away, 1.0));
+}`,
+};
+
+/** Stripes on the floor around what blocks the way. They spread from there to both sides. */
+export const zone = {
+  vertex: /* glsl */ `
+out vec2 vAt;
+uniform vec2 uArea;  // How long it is along the hallway, and how wide.
+void main() {
+  vAt = position.xy * uArea;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt.x, 0.07, vAt.y, 1.0);
+}`,
+  fragment: /* glsl */ `
+in vec2 vAt;
+out vec4 color;
+uniform vec3 uColor;
+uniform vec2 uArea;
+uniform float uAmount, uDim;
+${INSIDE}
+void main() {
+  float stripe = abs(fract((vAt.x + vAt.y) / 1.8) - 0.5);
+  vec3 tone = mix(vec3(1.0), uColor, inside(stripe, 0.25));
+  color = vec4(tone * (1.0 - 0.3 * uDim), inside(abs(vAt.x), 0.5 * uArea.x * uAmount));
 }`,
 };
 

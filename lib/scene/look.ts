@@ -31,6 +31,17 @@ export type Look = {
   dip: number;
   /** Draws every door like on a plan, as a line and a quarter circle in this color. null: only gaps in the walls. */
   swing: string | null;
+  /** Together with `swing`: every door also stands there, open and this high. 1 is as high as the walls. Left out: none. */
+  leaf?: number;
+  /** How dark the soft shadow right around the building is, from 0 to 1. */
+  nearShadow?: number;
+  /** The floor of the hallways. Left out: the same as everywhere. */
+  hall?: string;
+  /**
+   * The rooms' numbers in this color, sharp, in the font of the <Floor> element. They lie where no wall hides them. Use it with `print: 0`.
+   * Left out, or where the map has no printed rooms: signs at the doors.
+   */
+  numbers?: string;
 };
 
 /** No design at all, just to see that everything is right. */
@@ -55,6 +66,7 @@ export const GREY: Look = {
   doorLightReach: 30,
   dip: 0,
   swing: null,
+  nearShadow: 0.28,
 };
 
 /** A color of a look as red, green and blue from 0 to 255. */

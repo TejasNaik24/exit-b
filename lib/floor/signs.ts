@@ -5,7 +5,7 @@ import type { XY } from "./types";
 /** A sign that stands on the floor. They come with the most important one first. */
 export type FloorSign = {
   id: string;
-  kind: "you" | "exit" | "place" | "room";
+  kind: "you" | "exit" | "blocked" | "place" | "room";
   text: string;
   /** For the two ways out. */
   letter: "A" | "B" | null;
@@ -15,13 +15,16 @@ export type FloorSign = {
   door: number | null;
 };
 
-export function signsOn({ sign, floor }: Plan, { a, b }: Ways, isBlocked: boolean): FloorSign[] {
+export function signsOn({ sign, floor }: Plan, { a, b, blocked }: Ways, isBlocked: boolean, hasBlockedSign = false): FloorSign[] {
   const signs: FloorSign[] = floor.exits.map(({ id, at, kind, name }) => {
     const letter = id === a?.destination.id ? "A" : id === b?.destination.id ? "B" : null;
     const isClosed = isBlocked && letter === "A";
     return { id, kind: kind === "exit" || letter ? "exit" : "place", text: signWords({ kind, name }, letter) + (isClosed ? " closed" : ""), letter, isClosed, at, door: null };
   });
-  const rank = ({ letter, kind }: FloorSign) => (letter ? (letter === "A" ? 0 : 1) : kind === "exit" ? 2 : 3);
+  // Right at the exit, its own sign says it already.
+  const { blockage } = blocked;
+  if (hasBlockedSign && blockage && !blockage.onExit) signs.push({ id: "blocked", kind: "blocked", text: "Blocked", letter: null, isClosed: false, at: blockage.at, door: null });
+  const rank = ({ letter, kind }: FloorSign) => (letter ? (letter === "A" ? 0 : 1) : kind === "blocked" ? 2 : kind === "exit" ? 3 : 4);
   signs.sort((p, q) => rank(p) - rank(q));
 
   const you: FloorSign[] = floor.start ? [{ id: "you", kind: "you", text: "You", letter: null, isClosed: false, at: floor.start, door: null }] : [];

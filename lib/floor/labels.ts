@@ -1,3 +1,4 @@
+import { BARRIER } from "./blockage";
 import { project } from "./camera";
 import type { Blockage, Camera, FloorDoor, Rect, Size, XY } from "./types";
 
@@ -91,9 +92,11 @@ export function atDoor({ at, angle }: FloorDoor, height: number, camera: Camera,
 }
 
 /** The box on the screen around the barrier, for `keepClear`. Use it before the barrier is up too, or a sign jumps when it comes. */
-export function barrierBox({ at, angle }: Blockage, halfWidth: number, height: number, camera: Camera, screen: Size): Rect | null {
-  const [x, y] = [-Math.sin(angle) * halfWidth, Math.cos(angle) * halfWidth]; // It lies across the hallway.
-  const corners = [-1, 1].flatMap((side) => [0, height].map((up) => project(camera, [at.x + side * x, up, at.y + side * y], screen)));
+export function barrierBox({ at, angle }: Blockage, halfWidth: number, wallHeight: number, camera: Camera, screen: Size): Rect | null {
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const { high, zone } = BARRIER;
+  const corners = [-1, 1].flatMap((side) => [[-zone / 2, 0], [zone / 2, 0], [0, high * wallHeight]].map(([along, up]) =>
+    project(camera, [at.x + cos * along - sin * side * halfWidth, up, at.y + sin * along + cos * side * halfWidth], screen)));
   if (!corners.every((corner) => corner !== null)) return null;
   const [xs, ys] = [corners.map((corner) => corner.x), corners.map((corner) => corner.y)];
   const [left, top] = [Math.min(...xs), Math.min(...ys)];

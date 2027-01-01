@@ -54,6 +54,21 @@ describe("waysOut", () => {
 });
 
 describe("createDirector", () => {
+  test("says when everything stands still, although the line goes on flowing", () => {
+    const director = createDirector(shot, { at: normal });
+    expect(pass(director, 1000)).toMatchObject({ isMoving: true, isStill: true });
+    director.go(blocked);
+    expect(pass(director, settleMs(atRest(normal), blocked) - 50)).toMatchObject({ isMoving: true, isStill: false });
+    expect(pass(director, 100)).toMatchObject({ isMoving: true, isStill: true });
+    director.fold(true);
+    expect(pass(director, 500).isStill).toBe(false);
+    const scrolled = createDirector(shot);
+    scrolled.seek(1000);
+    expect(pass(scrolled, 50).isStill).toBe(true); // It starts there.
+    scrolled.seek(2000);
+    expect(pass(scrolled, 50).isStill).toBe(false);
+  });
+
   test("waits with the flat photo until the floor is built, then plays the whole shot", () => {
     const director = createDirector(shot);
     expect(pass(director, 5000)).toMatchObject({ moment: buildAt(0, shot), isMoving: false });
@@ -282,7 +297,7 @@ describe("createDirector", () => {
   test("with reduced motion everything is at its end right away, and nothing moves", () => {
     const director = createDirector(shot, { still: true });
     director.build();
-    const still = { flow: 0, isPhoto: false, isBuilt: true, isMoving: false };
+    const still = { flow: 0, isPhoto: false, isBuilt: true, isMoving: false, isStill: true };
     expect(director.next(0)).toEqual({ moment: atRest(normal), step: null, says: normal, ...still });
     director.go(blocked);
     director.light([0, 5]);

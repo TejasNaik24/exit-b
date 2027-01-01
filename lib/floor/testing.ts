@@ -66,6 +66,36 @@ export function gapBetween(p: XY[], q: XY[]) {
   return Math.min(...p.map((point) => toLine(point, q)), ...q.map((point) => toLine(point, p)));
 }
 
+/** Where the number of each room is printed on the hotel's sign, measured by hand like the doors below. */
+export const HOTEL_NUMBERS: Record<string, [number, number]> = {
+  302: [306, 351],
+  304: [349, 348],
+  306: [392, 346],
+  308: [435, 343],
+  310: [478, 340],
+  312: [521, 338],
+  314: [565, 335],
+  316: [607, 333],
+  318: [651, 331],
+  320: [697, 329],
+  301: [317, 576],
+  303: [358, 573],
+  305: [399, 570],
+  307: [440, 567],
+  309: [482, 565],
+  311: [524, 562],
+  322: [812, 269],
+  324: [808, 357],
+  326: [805, 450],
+  328: [801, 542],
+  330: [797, 638],
+  332: [792, 727],
+  334: [788, 806],
+  336: [784, 878],
+  333: [665, 730],
+  335: [663, 811],
+};
+
 /**
  * The doors on the hotel's sign, measured by hand: the middle of each gap in the wall,
  * in thousandths of the photo from the left and from the top.

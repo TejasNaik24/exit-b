@@ -3,6 +3,7 @@
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoBox, project } from "@/lib/floor/camera";
 import { atDoor, barrierBox, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
+import { numbersOn } from "@/lib/floor/rooms";
 import { type FloorSign, signsOn } from "@/lib/floor/signs";
 import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
 import { reachedAt } from "@/lib/floor/wave";
@@ -44,6 +45,8 @@ type Props = Partial<Wish> & {
   onTurned?: (isHome: boolean) => void;
   /** What a sign on the floor looks like. */
   children: (sign: FloorSign) => ReactNode;
+  /** One more sign, at what blocks the hallway. Its `kind` is "blocked". */
+  hasBlockedSign?: boolean;
   /** The signs stay inside this element, and the building inside its padding. */
   className?: string;
   /** It's drawn for the first time. Now the normal picture can go. */
@@ -53,15 +56,19 @@ type Props = Partial<Wish> & {
   onBuilt?: () => void;
   /** What the words should be about. That changes a moment after the button, once you have seen why. First Exit A closes, then the words change. */
   onSays?: (says: Says) => void;
+  /** The camera of every picture, for a design that draws something around the floor. `project` says where a place is on the screen. */
+  onCamera?: (camera: Camera, screen: Size) => void;
 };
 
 const HOME: View = { turn: 0, tilt: 0.58, zoom: 1, focus: { x: 50, y: 30 } };
-const DOT = 26; // Pixels around where you stand that no sign may cover.
+// Pixels that no sign may cover, around where you stand and where a line ends.
+const DOT = 26;
+const TIP = 16;
 
 /** The floor in 3D, as big as its space, with its signs. */
 export function Floor({
   plan, photo, light, look, show = "floor", follow, photoAt, isBlocked = false, noStairs = false, isFlat = false, step = null, view, canTurn, ref,
-  children, className, onReady, onPhoto, onBuilt, onSays, onTurned,
+  children, hasBlockedSign, className, onReady, onPhoto, onBuilt, onSays, onTurned, onCamera,
 }: Props) {
   const theater = useTheater();
   const space = useRef<HTMLDivElement>(null);
@@ -74,10 +81,17 @@ export function Floor({
   const ways = noStairs ? plan.stepFree : plan.ways;
   const rest = isBlocked ? ways.blocked : ways.normal;
   const fitted = useMemo(() => fitLook(look, plan.floor.halfWidth), [look, plan]);
-  const signs = useMemo(() => signsOn(plan, says.noStairs ? plan.stepFree : plan.ways, says.isClosed), [plan, says]);
+  /** They lie in the part of each room that the wall in front doesn't hide. */
+  const hidden = fitted.wallHeight * Math.tan(view?.tilt ?? HOME.tilt);
+  const hasNumbers = look.numbers !== undefined;
+  const numbers = useMemo(() => (hasNumbers ? numbersOn(plan, hidden) : []), [plan, hasNumbers, hidden]);
+  const signs = useMemo(() => {
+    const all = signsOn(plan, says.noStairs ? plan.stepFree : plan.ways, says.isClosed, hasBlockedSign);
+    return numbers.length > 0 ? all.filter(({ kind }) => kind !== "room") : all;
+  }, [plan, says, hasBlockedSign, numbers]);
   /** When the wave gets to each sign. Before that, it isn't up yet. */
   const upAt = useMemo(() => {
-    const at = ({ id, kind, at: place }: FloorSign) => (kind === "you" ? 0 : plan.wave && (plan.wave.exits[id] ?? reachedAt(plan.wave, place)));
+    const at = ({ id, kind, at: place }: FloorSign) => (kind === "you" || kind === "blocked" ? 0 : plan.wave && (plan.wave.exits[id] ?? reachedAt(plan.wave, place)));
     return new Map(signs.map((sign) => [sign.id, at(sign) ?? Infinity]));
   }, [plan, signs]);
 
@@ -93,7 +107,10 @@ export function Floor({
     return { free, photo: photoAt ? rectOf(photoAt) : photoBox(plan.size, free), home, view: { ...home, zoom: view?.zoom ?? 1 } };
   });
 
-  /** Puts every sign next to its place. They stand once the walls do, and the wave has come by. While it turns, only the most important ones. */
+  /**
+   * Puts every sign next to its place. They stand once the walls do, and the wave has come by. While it turns, only the most important ones.
+   * Everything that could come later already has its room, both lines and the barrier. So nothing jumps when the way is blocked.
+   */
   const putUp = useEffectEvent((camera: Camera | null, screen: Size, { moment, isBuilt }: Frame, before: Placed[], isTurning: boolean): Placed[] => {
     if (!camera) {
       for (const element of layer.current!.children) element.removeAttribute("data-up");
@@ -103,24 +120,27 @@ export function Floor({
     const on = ({ x, y }: XY, height = 0) => project(camera, [x, height, y], screen);
     const isMust = ({ kind, letter }: FloorSign) => kind === "you" || letter !== null;
     const isThere = ({ id }: FloorSign) => sizes.current.has(id) && (isBuilt || moment.wave >= upAt.get(id)!);
-    const standing = moment.walls < 1 ? [] : signs.filter((sign) => isThere(sign) && (isMust(sign) || !isTurning));
+    const isBarred = moment.blockages.some(({ amount }) => amount > 0.5);
+    const standing = moment.walls < 1 ? [] : signs.filter((sign) => isThere(sign) && (isMust(sign) || sign.kind === "blocked" || !isTurning));
     const labels = standing.map((sign) => ({ ...sign, must: isMust(sign) })).map(({ id, kind, must, at, door }): Label => ({
       id,
       size: sizes.current.get(id)!,
       must,
       ...(door === null ? { at: on(at, kind === "you" ? 0 : fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
     }));
-    const dot = you && on(you);
+    const clear = (pixel: XY | null, size: number): Rect[] => (pixel ? [{ x: pixel.x - size / 2, y: pixel.y - size / 2, width: size, height: size }] : []);
+    const lines = [ways.normal, ways.blocked].flatMap(({ way }) => (way ? [way.points] : []));
+    const written = numbers.map(({ at, width }) => [{ x: at.x - width / 2, y: at.y }, { x: at.x + width / 2, y: at.y }]);
     const barrier = ways.blocked.blockage && barrierBox(ways.blocked.blockage, plan.floor.halfWidth, fitted.wallHeight, camera, screen);
     const placed = placeLabels(labels, {
       free: spacesOf(space.current!).all,
-      keepClear: [...(dot ? [{ x: dot.x - DOT / 2, y: dot.y - DOT / 2, width: DOT, height: DOT }] : []), ...(barrier ? [barrier] : [])],
-      lines: moment.ways.map(({ line }) => line.points.flatMap((point) => on(point) ?? [])),
+      keepClear: [...clear(you && on(you), DOT), ...lines.flatMap((points) => clear(on(points[points.length - 1]), TIP)), ...(barrier ? [barrier] : [])],
+      lines: [...lines, ...written].map((points) => points.flatMap((point) => on(point) ?? [])),
       before,
     });
     for (const element of layer.current!.children as HTMLCollectionOf<HTMLElement>) {
       const i = labels.findIndex(({ id }) => id === element.dataset.sign);
-      const isUp = i >= 0 && placed[i].spot !== null;
+      const isUp = i >= 0 && placed[i].spot !== null && (labels[i].id !== "blocked" || isBarred);
       element.toggleAttribute("data-up", isUp);
       if (!isUp) continue;
       const [x, y] = [Math.round(placed[i].x), Math.round(placed[i].y)];
@@ -147,32 +167,35 @@ export function Floor({
   const tell = useEffectEvent((news: "ready" | "built") => (news === "ready" ? onReady : onBuilt)?.());
   const tellPhoto = useEffectEvent((isPhoto: boolean) => onPhoto?.(isPhoto));
   const tellTurned = useEffectEvent((isHome: boolean) => onTurned?.(isHome));
+  const tellCamera = useEffectEvent((camera: Camera, screen: Size) => onCamera?.(camera, screen));
 
   useEffect(() => {
     const director = start();
+    const { fontWeight: weight, fontFamily: family } = getComputedStyle(space.current!);
     let frame = director.next(0);
     let before: Placed[] = [];
     let seen: { camera: Camera; screen: Size } | null = null;
-    let isTurning = false;
+    let [isTurning, isSettled] = [false, true];
     const told = { ready: false, photo: true, built: false, home: true };
     const { wake, leave } = theater.perform({
-      play: { floor: plan.floor, photo, size: plan.size, light, wave: plan.wave, look: fitted },
+      play: { floor: plan.floor, photo, size: plan.size, light, wave: plan.wave, look: fitted, numbers, font: { weight, family } },
       direct(_, passed) {
         seek(director);
         frame = director.next(passed);
         const dim = fitted.dip * dipAt(frame.moment);
         const aimed = aim();
         const held = seen && hand.current?.next(passed, { ...seen, free: aimed.free });
+        const wasTurning = isTurning;
         isTurning = held ? !held.isCalm : false;
-        return {
-          moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim,
-          ...aimed, view: held?.view ?? aimed.view, again: frame.isMoving || Boolean(held?.isMoving),
-        };
+        isSettled = (wasTurning && !isTurning) || (frame.isStill && !held?.isMoving);
+        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim, ...aimed, view: held?.view ?? aimed.view, again: frame.isMoving || Boolean(held?.isMoving) };
       },
       drawn(camera, _, screen) {
         seen = camera && { camera, screen };
-        before = putUp(camera, screen, frame, before, isTurning);
+        // While something moves, the signs keep their spots. After that, each one goes to the best there is.
+        before = putUp(camera, screen, frame, isSettled ? [] : before, isTurning);
         listen(frame);
+        if (camera) tellCamera(camera, screen);
         const isHome = hand.current?.isHome() ?? true;
         if (isHome !== told.home) tellTurned(isHome);
         told.home = isHome;
@@ -188,7 +211,7 @@ export function Floor({
       stage.current = null;
       leave();
     };
-  }, [theater, plan, photo, light, fitted]);
+  }, [theater, plan, photo, light, fitted, numbers]);
 
   useEffect(() => {
     const { director, wake } = stage.current!;
@@ -198,7 +221,7 @@ export function Floor({
     director.fold(isFlat);
     director.light((step !== null && rest.way?.stretches[step]) || null);
     wake();
-  }, [theater, plan, photo, light, fitted, show, rest, isFlat, step, view]);
+  }, [theater, plan, photo, light, fitted, numbers, show, rest, isFlat, step, view]);
 
   // The page can move the floor's space while it scrolls, and the shot with it.
   useEffect(() => {

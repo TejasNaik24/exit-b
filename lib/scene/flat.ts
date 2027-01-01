@@ -1,11 +1,14 @@
+import { BARRIER } from "../floor/blockage";
 import { between, cornersOf, edgesOf, fitCamera, project } from "../floor/camera";
 import { distance, mix } from "../floor/geometry";
+import { hallsOf } from "../floor/hall";
 import { lightFrom } from "../floor/light";
 import { alongLine } from "../floor/line";
 import { layFlat, move, toFlat } from "../floor/straighten";
 import { swingOf, swingOut } from "../floor/swing";
 import type { Camera, Line, Size, XY, XYZ } from "../floor/types";
 import { part, soft } from "../motion/ease";
+import { baseline, fontIsThere } from "./letters";
 import { type Look, rgbOf } from "./look";
 import { printOf } from "./print";
 import type { Play, Shot, Stage } from "./stage";
@@ -16,6 +19,8 @@ import type { Play, Shot, Stage } from "./stage";
 const ARROWS = 6; // Floor units from one arrow on the line to the next.
 const LEAST = { way: 4, door: 3, arc: 1.5, you: 8, found: 3 }; // Pixels.
 const SHARPEST = 16; // Pixels per floor unit, for the printed map.
+const STRIPE = 1.8; // Floor units from one stripe around the barrier to the next.
+const WRITTEN = 100; // The size numbers are written in, before they get as big as their room allows. Browsers write tiny sizes badly.
 
 export function createFlat(host: HTMLElement): Stage {
   const canvas = document.createElement("canvas");
@@ -31,7 +36,10 @@ export function createFlat(host: HTMLElement): Stage {
   };
   return {
     async load(play) {
-      plan = prepare(play);
+      plan = null;
+      const next = prepare(play);
+      if (play.numbers?.length && play.font) await fontIsThere(play.font, play.numbers.map(({ text }) => text).join(""));
+      plan = next;
     },
     resize(size, { width, height }) {
       screen = size;
@@ -77,7 +85,7 @@ const blend = (from: string, to: string, share: number) => {
 };
 
 /** Everything that stays the same while you look at one sign. */
-function prepare({ floor, photo, size, light, wave, look }: Play) {
+function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: Play) {
   const { straight, outline, seen } = floor;
   const lying = layFlat(straight);
   const flat = toFlat(straight);
@@ -87,6 +95,7 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
   });
   const edges = edgesOf(floor, 0);
   const print = look.print > 0 ? printed(photo, size, light, floor.straight, look, Math.min(SHARPEST, 1 / lying[0])) : null;
+  const halls = look.hall ? hallsOf(floor) : [];
   const swings = look.swing === null ? [] : floor.doors.map((door) => swingOf(door, floor.walls));
   const doors = floor.exits.filter(({ isWayOut }) => isWayOut).map((exit) => ({ exit, swing: swingOut(exit) }));
   const shadow = look.wallHeight / Math.tan(look.sunHeight);
@@ -141,6 +150,23 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
           pen.clip();
           pen.globalAlpha = sheet;
           pen.drawImage(print, 0, 0, straight.width, straight.depth);
+        });
+        if (look.hall) {
+          pen.beginPath();
+          for (const hall of halls) {
+            [...hall.map(([left]) => left), ...hall.map(([, right]) => right).reverse()].forEach(({ x, y }, i) => (i === 0 ? pen.moveTo(x, y) : pen.lineTo(x, y)));
+            pen.closePath();
+          }
+          fill(look.hall, sheet);
+        }
+        if (look.numbers && font) alone(() => {
+          Object.assign(pen, { font: `${font.weight} ${WRITTEN}px ${font.family}`, fillStyle: look.numbers, globalAlpha: sheet, textAlign: "center", textBaseline: "alphabetic" });
+          const down = baseline(pen, WRITTEN) * WRITTEN;
+          for (const { text, at, height } of numbers) alone(() => {
+            pen.translate(at.x, at.y);
+            pen.scale(height / WRITTEN, height / WRITTEN);
+            pen.fillText(text, 0, down);
+          });
         });
         trace(outline, true);
         stroke(blend(look.floor, "#000000", 0.25), one, sheet);
@@ -221,16 +247,32 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
       }
 
       for (const { blockage, amount } of moment.blockages) {
-        const wide = (2 * floor.halfWidth - look.wallWidth) * amount;
-        if (wide <= 0 || moment.walls <= 0) continue;
+        const [long, wide] = [BARRIER.zone * amount, 2 * floor.halfWidth - look.wallWidth];
+        if (amount <= 0 || moment.walls <= 0) continue;
         alone(() => {
           pen.translate(blockage.at.x, blockage.at.y);
-          pen.rotate(blockage.angle + Math.PI / 2); // It lies across.
-          for (let i = 0; i < 5; i++) {
+          pen.rotate(blockage.angle);
+          const box = (length: number, color: string) => {
             pen.beginPath();
-            pen.rect((i / 5 - 0.5) * wide, -0.9, wide / 5, 1.8);
-            fill(i % 2 === 0 ? look.blocked : "#ffffff");
-          }
+            pen.rect(-length / 2, -wide / 2, length, wide);
+            fill(color);
+          };
+          // Stripes on the floor to both sides, and the barrier itself across the hallway.
+          alone(() => {
+            box(long, "#ffffff");
+            pen.clip();
+            pen.beginPath();
+            for (let x = -long - wide; x < long + wide; x += STRIPE) {
+              pen.moveTo(x, wide / 2);
+              pen.lineTo(x + STRIPE / 2, wide / 2);
+              pen.lineTo(x + STRIPE / 2 + wide, -wide / 2);
+              pen.lineTo(x + wide, -wide / 2);
+              pen.closePath();
+            }
+            fill(look.blocked);
+          });
+          box((BARRIER.thick + 0.6) * amount, "#ffffff");
+          box(BARRIER.thick * amount, look.blocked);
         });
       }
 

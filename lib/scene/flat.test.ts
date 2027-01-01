@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { project } from "../floor/camera";
+import { numbersOn } from "../floor/rooms";
 import { INPUTS } from "../floor/testing";
 import type { Camera, Rect, Size, XY } from "../floor/types";
 import { BUILD_MS, buildAt, foldAt, SHOT_MS } from "../motion/build";
@@ -22,7 +23,7 @@ const through = ([a, b, c, d, e, f]: Matrix, x: number, y: number): XY => ({ x: 
 function pretendPen() {
   const drawn: Stroke[] = [];
   const pictures: { picture: unknown; alpha: number; corners: XY[] }[] = [];
-  let now = { matrix: [1, 0, 0, 1, 0, 0] as Matrix, fillStyle: "", strokeStyle: "", globalAlpha: 1, lineWidth: 1, lineCap: "butt", lineJoin: "miter", globalCompositeOperation: "source-over", imageSmoothingQuality: "low", imageSmoothingEnabled: true };
+  let now = { matrix: [1, 0, 0, 1, 0, 0] as Matrix, fillStyle: "", strokeStyle: "", font: "", textAlign: "start", textBaseline: "alphabetic", globalAlpha: 1, lineWidth: 1, lineCap: "butt", lineJoin: "miter", globalCompositeOperation: "source-over", imageSmoothingQuality: "low", imageSmoothingEnabled: true };
   const saved: typeof now[] = [];
   let path: XY[] = [];
   const add = (x: number, y: number) => void path.push(through(now.matrix, x, y));
@@ -32,6 +33,9 @@ function pretendPen() {
     setTransform: (...to: Matrix) => void (now.matrix = to),
     resetTransform: () => void (now.matrix = [1, 0, 0, 1, 0, 0]),
     transform: (...by: Matrix) => void (now.matrix = times(now.matrix, by)),
+    scale: (x: number, y: number) => void (now.matrix = times(now.matrix, [x, 0, 0, y, 0, 0])),
+    fillText: (text: string, x: number, y: number) => void drawn.push({ what: `text ${text} in ${now.font}`, color: now.fillStyle, alpha: now.globalAlpha, points: [through(now.matrix, x, y)] }),
+    measureText: () => ({ width: 50, actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0 }),
     translate: (x: number, y: number) => void (now.matrix = times(now.matrix, [1, 0, 0, 1, x, y])),
     rotate: (by: number) => void (now.matrix = times(now.matrix, [Math.cos(by), Math.sin(by), -Math.sin(by), Math.cos(by), 0, 0])),
     beginPath: () => void (path = []),
@@ -71,6 +75,7 @@ let pens: ReturnType<typeof pretendPen>[];
 beforeEach(() => {
   pens = [];
   vi.stubGlobal("document", {
+    fonts: { load: async () => [] },
     createElement: () => {
       const made = pretendPen();
       pens.push(made);
@@ -180,10 +185,30 @@ test("something in the way stands where it belongs", async () => {
   const end = buildAt(SHOT_MS, normal);
   const blockage = plan.ways.blocked.blockage!;
   const camera = stage.show(shotOf({ ...end, blockages: [{ blockage, amount: 1 }] }))!;
-  const points = colored(drawn, GREY.blocked).flatMap((stroke) => stroke.points);
-  expect(points.length).toBeGreaterThan(1);
+  const [stripes, { points }] = colored(drawn, GREY.blocked);
+  expect(stripes.points.length).toBeGreaterThan(8);
   const middle = { x: points.reduce((sum, { x }) => sum + x, 0) / points.length, y: points.reduce((sum, { y }) => sum + y, 0) / points.length };
   expect(near(middle, pixelOf(camera, blockage.at), 8)).toBe(true);
+});
+
+test("the rooms' numbers lie in their rooms, in the page's own font", async () => {
+  const numbers = numbersOn(plan, 0);
+  const { stage, drawn } = await open({ look: { ...GREY, numbers: "#222233" }, numbers, font: { weight: "600", family: "Afacad" } });
+  const camera = stage.show(shotOf(buildAt(SHOT_MS, normal)))!;
+  const written = drawn.filter(({ what }) => what.startsWith("text"));
+  expect(written.map(({ what }) => what)).toEqual(numbers.map(({ text }) => `text ${text} in 600 100px Afacad`));
+  expect(written.every(({ color, alpha }) => color === "#222233" && alpha === 1)).toBe(true);
+  written.forEach(({ points: [at] }, i) => expect(near(at, pixelOf(camera, numbers[i].at))).toBe(true));
+  stage.show(shotOf(buildAt(0, normal)));
+  expect(drawn.some(({ what, alpha }) => what.startsWith("text") && alpha > 0)).toBe(false);
+});
+
+test("the hallways can have their own color", async () => {
+  const { stage, drawn } = await open({ look: { ...GREY, hall: "#ccddee" } });
+  const camera = stage.show(shotOf(buildAt(SHOT_MS, normal)))!;
+  const [shape] = colored(drawn, "#ccddee");
+  const you = pixelOf(camera, plan.floor.start!);
+  expect(Math.min(...shape.points.map((p) => Math.hypot(p.x - you.x, p.y - you.y)))).toBeLessThan(2 * 2.2 * Math.hypot(...Object.values(pixelOf(camera, { x: 1, y: 0 })).map((value, i) => value - Object.values(pixelOf(camera, { x: 0, y: 0 }))[i])));
 });
 
 test("folds back into the same photo, with the way still on it", async () => {

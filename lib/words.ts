@@ -10,10 +10,10 @@ export type Message = { title: string; text: string; help: Help[] };
 
 export const NOTICES = {
   practice: "For practice, before you need it. In a real emergency, follow the alarms, signs and staff.",
-  photo: "Your photo goes to Google Gemini, and Google may use it to improve its products. So keep people out of it. We don't keep it.",
-  facing: "Start facing the map.",
+  photo: "Your photo goes to Google Gemini, and Google may use it to improve its products. So keep people out of it. We don’t keep it.",
+  facing: "Start facing the map on the wall.",
   slow: "Still working. This map takes longer than most.",
-  flat: "This browser can't show the floor in 3D, so here's the map with your way drawn on it.",
+  flat: "This browser can’t show the floor in 3D, so here’s the map with your way drawn on it.",
   /** For screen readers. The way itself is in the directions. */
   keys: "The floor. Shift and the arrow keys turn it, plus and minus zoom, and zero goes back to the start.",
 } as const;
@@ -22,15 +22,15 @@ export const NOTICES = {
 export const STEPS = ["Read the map", "Build the floor", "Find the ways out"] as const;
 
 const READING: Record<ReadErrorCode, Message> = {
-  daily_limit: { title: "Today's free readings are used up.", text: "New ones come at midnight in California. The samples always work.", help: ["samples"] },
+  daily_limit: { title: "Today’s free readings are used up.", text: "New ones come at midnight in California. The samples always work.", help: ["samples"] },
   busy: { title: "Gemini is busy right now.", text: "Too many people are asking it at once. Try again in a moment.", help: ["again", "samples"] },
-  region: { title: "Live reading isn't available in your region yet.", text: "You can still try everything with the samples.", help: ["samples"] },
-  too_slow: { title: "Gemini took too long.", text: "It didn't finish in time. Try again, or take a straighter, closer photo.", help: ["again", "photo", "samples"] },
+  region: { title: "Live reading isn’t available in your region yet.", text: "You can still try everything with the samples.", help: ["samples"] },
+  too_slow: { title: "Gemini took too long.", text: "It didn’t finish in time. Try again, or take a straighter, closer photo.", help: ["again", "photo", "samples"] },
   no_connection: { title: "The connection was lost.", text: "Check your internet, then try again.", help: ["again", "samples"] },
-  not_a_map: { title: "This doesn't look like an evacuation map.", text: "Stand right in front of the map on the wall, and get all of it into the photo.", help: ["photo", "samples"] },
-  unusable: { title: "This reading doesn't add up.", text: "Some hallways or exits don't fit together, and a wrong way out is worse than none. Try again, or take a straighter photo.", help: ["again", "photo", "samples"] },
+  not_a_map: { title: "This doesn’t look like an evacuation map.", text: "Stand right in front of the map on the wall, and get all of it into the photo.", help: ["photo", "samples"] },
+  unusable: { title: "This reading doesn’t add up.", text: "Some hallways or exits don’t fit together, and a wrong way out is worse than none. Try again, or take a straighter photo.", help: ["again", "photo", "samples"] },
   photo_too_big: { title: "This photo is too big to send.", text: "Take a new one, or make this one smaller first.", help: ["photo", "samples"] },
-  bad_photo: { title: "This photo couldn't be opened.", text: "Try another one.", help: ["photo", "samples"] },
+  bad_photo: { title: "This photo couldn’t be opened.", text: "Try another one.", help: ["photo", "samples"] },
   server: { title: "Something went wrong on our side.", text: "Try again in a moment.", help: ["again", "samples"] },
 };
 
@@ -49,8 +49,8 @@ export function backAt(iso: string, now = new Date(), timeZone?: string): string
 }
 
 const PHOTO: Record<Problem, Message> = {
-  heic: { title: "This browser can't open HEIC photos.", text: "Open this page in Safari, or export the photo as JPEG.", help: ["photo", "samples"] },
-  cant_open: { title: "This file can't be opened as a photo.", text: "Use a JPEG or PNG.", help: ["photo", "samples"] },
+  heic: { title: "This browser can’t open HEIC photos.", text: "Open this page in Safari, or export the photo as JPEG.", help: ["photo", "samples"] },
+  cant_open: { title: "This file can’t be opened as a photo.", text: "Use a JPEG or PNG.", help: ["photo", "samples"] },
   too_small: { title: "This photo is too small to read.", text: "Take a new one from closer up, or use the original file.", help: ["photo", "samples"] },
   only_a_link: { title: "That was only a link to a picture.", text: "Save the picture first, then drop it here.", help: ["photo", "samples"] },
   still_reading: { title: "Gemini is still reading this map.", text: "Cancel first, then open another one.", help: [] },
@@ -73,10 +73,17 @@ export const whereAreYou = (isTouch: boolean): Message => ({
   help: [],
 });
 
+/** `route.ts` writes plain apostrophes. On the page they look like in a book. */
+const curly = (text: string) => text.replaceAll("'", "’");
 /** The big words of a step: "Go left". */
-export const bigWords = (step: string) => step.split(". ")[0].replace(/\.$/, "");
+export const bigWords = (step: string) => curly(step.split(". ")[0].replace(/\.$/, ""));
 /** What comes after them: "Pass 6 doors on your left." Often empty. */
-export const moreWords = (step: string) => step.split(". ").slice(1).join(". ");
+export const moreWords = (step: string) => curly(step.split(". ").slice(1).join(". "));
+
+/** Next to the directions. After the way has changed, it says why. */
+export const leadsTo = (letter: "A" | "B") => (letter === "A" ? "This way to Exit A." : "Exit A is blocked. This way to Exit B.");
+/** On the button that blocks the way, and opens it again. */
+export const blockWords = (isBlocked: boolean) => (isBlocked ? "Open Exit A again" : "What if it’s blocked?");
 
 /** [7, "hallways"], [26, "doors"], [1, "exit"]. Only what has been found. */
 export const countWords = (counts: { hallways: number; doors: number; exits: number }): [number, string][] =>
