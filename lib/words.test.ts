@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { planOf } from "./motion/ways";
 import type { ReadErrorCode } from "./reading/events";
 import type { Problem } from "./reading/session";
+import { INPUTS } from "./floor/testing";
 import { ALL, SAVED } from "./sign/fixtures/readings";
 import { backAt, bigWords, blockWords, clock, countWords, doingWords, floorName, leadsTo, leadWords, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, unsureWords, whereAreYou } from "./words";
 
@@ -56,6 +57,13 @@ describe("when the free readings come back", () => {
     expect(text).toContain("tomorrow at 3:00 AM, your time");
     expect(readingProblem({ code: "daily_limit" }).text).toContain("midnight in California");
   });
+});
+
+test("nobody who can't use stairs is told to take them", () => {
+  for (const { sign, size } of Object.values(INPUTS)) {
+    const { a, b } = planOf({ sign, size, picture: null }).stepFree;
+    for (const way of [a, b]) for (const { text } of way?.steps ?? []) expect(text).not.toMatch(/take the stairs/i);
+  }
 });
 
 describe("no way out", () => {

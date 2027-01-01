@@ -39,6 +39,21 @@ describe("placeLabels", () => {
     expect(overlap(boxOf(a, labels), boxOf(b, labels))).toBe(false);
   });
 
+  test("one that is fixed stands exactly on its place, and the others make room, even more important ones", () => {
+    const labels = [label("you", 320, 190), label("door", 300, 200, { isFixed: true, size: { width: 60, height: 110 } })];
+    const [you, door] = placeLabels(labels, nothing);
+    expect(door).toMatchObject({ id: "door", x: 270, y: 90 });
+    expect(you.spot).not.toBeNull();
+    expect(overlap(boxOf(you, labels), boxOf(door, labels))).toBe(false);
+  });
+
+  test("a fixed one stays where it is at the edge, in a crowd and on the dot, but not outside", () => {
+    const door = (x: number, y: number) => label("door", x, y, { isFixed: true, size: { width: 60, height: 110 } });
+    expect(placeLabels([door(5, 40)], nothing)[0]).toMatchObject({ x: -25, y: -70 });
+    expect(placeLabels([door(300, 200)], { ...nothing, keepClear: [{ x: 290, y: 150, width: 20, height: 20 }] })[0]).toMatchObject({ x: 270, y: 90 });
+    expect(placeLabels([door(900, 200)], nothing)[0].spot).toBeNull();
+  });
+
   test("keeps off the dot", () => {
     const dot = { x: 286, y: 150, width: 28, height: 28 };
     const labels = [label("a", 300, 200)];

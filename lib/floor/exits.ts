@@ -7,7 +7,7 @@ import { signWords } from "./names";
 export type ExitChoice = {
   letter: "A" | "B";
   id: string;
-  /** What its sign on the floor says: "Exit A". With "No stairs" it can be "Refuge area A". */
+  /** What its sign on the floor says: "Exit A". For someone who can't use stairs it can be "Refuge area A". */
   words: string;
   /** Its own name on the sign, if that's short: "Stair 2". Mostly null. */
   name: string | null;

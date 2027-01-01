@@ -11,6 +11,8 @@ export type Label = {
   size: Size;
   /** It has to be seen, so it may also stand further away. */
   must: boolean;
+  /** It stands right on its place, like a doorway. It comes first, and nothing moves it. */
+  isFixed?: boolean;
 };
 
 /** `x` and `y` are the top left corner. `spot` is null if there was no room, so it's hidden. */
@@ -57,8 +59,13 @@ const SIDES: { in: [number, number]; to: [number, number]; cost: number }[] = [
 
 /** Finds a spot for every label, the most important one first. No two touch. */
 export function placeLabels(labels: Label[], { free, keepClear, lines, before }: Space): Placed[] {
-  const taken = [...keepClear];
-  return labels.map(({ id, at, toward, size, must }) => {
+  const standing = (at: XY, size: Size): Rect => ({ x: at.x - size.width / 2, y: at.y - size.height, ...size });
+  const taken = [...keepClear, ...labels.flatMap(({ at, size, isFixed }) => (isFixed && at && isIn(at, free) ? [standing(at, size)] : []))];
+  return labels.map(({ id, at, toward, size, must, isFixed }) => {
+    if (isFixed && at && isIn(at, free)) {
+      const { x, y } = standing(at, size);
+      return { id, x, y, spot: 0 };
+    }
     const spot = at && isIn(at, free) ? bestSpot(at) : null;
     if (!at || spot === null) return { id, x: 0, y: 0, spot: null };
     const box = boxAt(spot, at, size);

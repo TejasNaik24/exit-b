@@ -9,7 +9,7 @@ import { edgeOf, numbersOn } from "@/lib/floor/rooms";
 import { type FloorSign, isMust, signsOn, youAt } from "@/lib/floor/signs";
 import { stepsOf } from "@/lib/floor/stairs";
 import { stepAt, stretchOf } from "@/lib/floor/steps";
-import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
+import type { Camera, FloorExit, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
 import { reachedAt } from "@/lib/floor/wave";
 import { dipAt } from "@/lib/motion/dip";
 import { createDirector, type Director, type Frame } from "@/lib/motion/director";
@@ -61,6 +61,8 @@ type Props = Partial<Wish> & {
   children: (sign: FloorSign) => ReactNode;
   /** One more sign, at what blocks the hallway. Its `kind` is "blocked". */
   hasBlockedSign?: boolean;
+  /** The signs of the two ways out are doorways. They stand right behind the exit's own door, and nothing moves them. */
+  hasDoorways?: boolean;
   /** The signs stay inside this element, and the building inside its padding. */
   className?: string;
   /** It's drawn for the first time. Now the normal picture can go. */
@@ -86,7 +88,7 @@ const AIR = 4; // Between the line and a sign.
 /** The floor in 3D, as big as its space, with its signs. */
 export function Floor({
   plan, photo, light, look, show = "floor", follow, photoAt, isBlocked = false, noStairs = false, isFlat = false, isCovered = false, step = null, view, canTurn, ref,
-  children, hasBlockedSign, className, onReady, onPhoto, onFinding, onBuilt, onSays, onTurned, onCamera, onPoint, onPress, onStand,
+  children, hasBlockedSign, hasDoorways = false, className, onReady, onPhoto, onFinding, onBuilt, onSays, onTurned, onCamera, onPoint, onPress, onStand,
 }: Props) {
   const theater = useTheater();
   const space = useRef<HTMLDivElement>(null);
@@ -165,11 +167,12 @@ export function Floor({
     const isThere = ({ id }: FloorSign) => sizes.current.has(id) && (isBuilt || moment.wave >= upAt.get(id)!);
     const isBarred = moment.blockages.some(({ amount }) => amount > 0.5);
     const standing = moment.walls < 1 ? [] : signs.filter((sign) => isThere(sign) && (isMust(sign) || !isTurning));
-    const labels = standing.map((sign) => ({ ...sign, must: isMust(sign) })).map(({ id, kind, must, at, door }): Label => ({
+    const labels = standing.map((sign) => ({ ...sign, must: isMust(sign) })).map(({ id, kind, letter, must, at, door }): Label => ({
       id,
       size: sizes.current.get(id)!,
       must,
-      ...(kind === "you" ? { at: you && on(you) } : door === null ? { at: on(at, fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
+      isFixed: hasDoorways && letter !== null,
+      ...(kind === "you" ? { at: you && on(you) } : door === null ? { at: hasDoorways && letter ? on(doorwayOf(plan.floor.exits.find((exit) => exit.id === id)!)) : on(at, fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
     }));
     const clear = (pixel: XY | null, size: number): Rect[] => (pixel ? [{ x: pixel.x - size / 2, y: pixel.y - size / 2, width: size, height: size }] : []);
     const lines = [ways.normal, ways.blocked].flatMap(({ way }) => (way ? [way.points] : []));
@@ -379,6 +382,14 @@ export function Floor({
       </div>
     </div>
   );
+}
+
+const BEHIND = 2.6; // Floor units. So a doorway covers neither the hallway nor much of the next room.
+
+/** Where the doorway of an exit stands: just behind its door, on the way to where the way ends. */
+function doorwayOf({ at, place, angle }: FloorExit): XY {
+  const far = Math.min(BEHIND, distance(at, place));
+  return { x: at.x + Math.cos(angle) * far, y: at.y + Math.sin(angle) * far };
 }
 
 /** A plain object, because the browser's own rectangle loses its numbers when it's copied. */

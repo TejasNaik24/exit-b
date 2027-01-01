@@ -19,7 +19,7 @@ import { WaysIn } from "@/components/WaysIn";
 import { aloud, stepAloud } from "@/lib/aloud";
 import type { OpenMap } from "@/lib/reading/session";
 import { GREY } from "@/lib/scene/look";
-import { clock, countWords, doingWords, floorName, type Help, type Message, NOTICES, noWayOut, readingProblem, STEPS, unsureWords, whereAreYou } from "@/lib/words";
+import { CANT_USE_STAIRS, clock, countWords, doingWords, floorName, type Help, type Message, NOTICES, noWayOut, readingProblem, STEPS, unsureWords, whereAreYou } from "@/lib/words";
 
 // Everything works here, and nothing has a look yet. That comes with the direction that gets picked.
 
@@ -168,7 +168,7 @@ function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map
       <ul>
         {screen.exits.map(({ id, words, name, note, isTaken, isClosed }) => <li key={id} aria-current={isTaken || undefined} className="aria-current:font-semibold">{words}{name && `, ${name}`}: {isClosed ? "Closed" : note}</li>)}
       </ul>
-      <label><input type="checkbox" role="switch" checked={screen.noStairs} onChange={({ target }) => set({ noStairs: target.checked })} /> No stairs</label>
+      <label><input type="checkbox" role="switch" checked={screen.noStairs} onChange={({ target }) => set({ noStairs: target.checked })} /> {CANT_USE_STAIRS}</label>
       <button className={button} onClick={() => set({ isFlat: !screen.isFlat })}>{screen.isFlat ? "Back to the floor" : "Check it against the photo"}</button>
       {screen.isTurned && <button className={button} onClick={reset}>Reset view</button>}
       {unsure.length > 0 && <details><summary>{unsureWords(unsure.length)}</summary>{unsure.map((note) => <p key={note}>{note}</p>)}</details>}

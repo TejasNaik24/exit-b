@@ -12,7 +12,7 @@ import { partsOf } from "@/lib/reading/found";
 import { findSample } from "@/lib/samples";
 import type { Answers } from "@/lib/samples.server";
 import { GREY } from "@/lib/scene/look";
-import { blockWords, noWayOut } from "@/lib/words";
+import { blockWords, CANT_USE_STAIRS, noWayOut } from "@/lib/words";
 
 // One floor stays in view, and the texts scroll by next to it. The first four tell how it works. Then people try it out themselves.
 
@@ -86,9 +86,9 @@ export function HowItWorks({ hotel, answers, isOn, isCovered, ref }: Props) {
           <Way directions={otherWay} />
         </div>
         <div ref={text(NO_STAIRS)} className={block}>
-          <h2 className="text-3xl">Can’t take the stairs?</h2>
-          <p>Switch on “No stairs.” The hotel has no way out like that, and Exit B says so. The office has one.</p>
-          <label><input type="checkbox" role="switch" checked={noStairs} onChange={({ target }) => { setNoStairs(target.checked); setTried(NO_STAIRS); }} /> No stairs</label>
+          <h2 className="text-3xl">Need a way without stairs?</h2>
+          <p>Turn on “{CANT_USE_STAIRS}.” The hotel has no way out like that, and Exit B says so. The office has one.</p>
+          <label><input type="checkbox" role="switch" checked={noStairs} onChange={({ target }) => { setNoStairs(target.checked); setTried(NO_STAIRS); }} /> {CANT_USE_STAIRS}</label>
           {(["hotel", "office"] as const).map((id) => <button key={id} aria-pressed={chosen === id} className={`${button} aria-pressed:font-semibold`} onClick={() => { setChosen(id); setTried(NO_STAIRS); }}>{findSample(id)!.name}</button>)}
           <Way directions={stepFree} />
         </div>

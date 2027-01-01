@@ -21,6 +21,9 @@ export const NOTICES = {
   keys: "The floor. Shift and the arrow keys turn it, plus and minus zoom, and zero goes back to the start.",
 } as const;
 
+/** The switch for someone who needs a way without them. */
+export const CANT_USE_STAIRS = "I can’t use stairs";
+
 /** The three steps from a photo to the floor. */
 export const STEPS = ["Read the map", "Build the floor", "Find the ways out"] as const;
 
