@@ -29,7 +29,7 @@ const EXPECTED: [name: string, a: string, b: string, noStairsA: string, noStairs
   ["first/07", "S1, right 0/0, left 0/0", "E1, right 0/0, left 0/0", "none", "none"],
   ["first/08", "X1, right 0/0, right", "X2, left 0/0, left 0/0, left", "none", "none"],
   ["first/09", "E2, right 0/0, left 0/0, left 0/0", "E1, left 3/1, right 0/0, left 0/0", "none", "none"],
-  ["first/10", "E1, around 2/0, right 3/2", "E2, around 4/0", "E1, around 2/0, right 3/2", "E2, around 4/0"],
+  ["first/10", "E1, around 2/0, right 0/0", "E2, around 4/0", "E1, around 2/0, right 0/0", "E2, around 4/0"],
   ["first/11", "E1, left 0/0, left 2/2, left 0/0, right 0/0, left 0/0", "none", "none", "none"],
   ["first/12", "E3, right 0/0, right 0/0", "E2, left 0/0, left 0/0", "E3, right 0/0, right 0/0", "E2, left 0/0, left 0/0"],
   ["first/13", "none", "none", "none", "none"],
@@ -54,6 +54,34 @@ describe("the saved readings", () => {
   test.each(EXPECTED)("%s keeps its ways out", (name, a, b, noStairsA, noStairsB) => {
     const ways = waysOut(reading(name));
     expect([ways.a, ways.b, ways.noStairsA, ways.noStairsB].map(say)).toEqual([a, b, noStairsA, noStairsB]);
+  });
+});
+
+// On sign 02, a second hallway leads back to the stairs right behind the first one. In the photo they're only 1% of its diagonal apart.
+describe("two hallways side by side", () => {
+  test("nobody is sent through the wall between them, wherever they stand", () => {
+    const one = reading("second/02");
+    for (let x = 561; x < 718; x += 3) {
+      // From the elevators to just before the end of the first one.
+      const youAreHere: [number, number] = [427 + (8 * (x - 561)) / 177, x];
+      const { a, b } = waysOut({ ...one, sign: { ...one.sign, youAreHere, insideRoom: false } });
+      expect([a, b].map((route) => route?.destination.id).sort(), `${youAreHere}`).toEqual(["E1", "E2"]);
+      const behind = [a, b].find((route) => route?.destination.id === "E1");
+      expect(behind?.nodeIds.slice(-3), `${youAreHere}`).toEqual(["J4", "C1", "E1"]);
+    }
+  });
+
+  test("not even if Gemini points a little lower", () => {
+    const one = reading("first/02");
+    const nodes = one.sign.nodes.map((node) => (node.id === "C2" ? { ...node, point: [node.point[0] + 3, node.point[1]] as [number, number] } : node));
+    const { a, b } = waysOut({ ...one, sign: { ...one.sign, nodes } });
+    expect([a, b].map((route) => route?.destination.id)).toEqual(["E2", "E1"]);
+    for (const { nodeIds } of [a!, b!]) {
+      nodeIds.slice(2).forEach((to, i) => {
+        const from = nodeIds[i + 1];
+        expect(one.sign.edges.some((edge) => [edge.from, edge.to].sort().join() === [from, to].sort().join()), `${from} to ${to}`).toBe(true);
+      });
+    }
   });
 });
 

@@ -70,6 +70,15 @@ describe("the plate", () => {
     for (const { a, b } of floor.walls) for (const { x, y } of [a, b]) expect(Math.min(x - left, right - x, y - top, bottom - y)).toBeGreaterThanOrEqual(1);
   });
 
+  test("holds the doors too, even if Gemini's corners are a bit too far in", () => {
+    const { sign, size } = reading("first/10");
+    const { topLeft, bottomLeft, ...right } = sign.mapCorners!;
+    const further = ([y, x]: [number, number]): [number, number] => [y, x + 20];
+    const { outline, doors } = buildFloor({ ...sign, mapCorners: { ...right, topLeft: further(topLeft), bottomLeft: further(bottomLeft) } }, size, null);
+    const edge = Math.min(...outline.map(({ x }) => x));
+    for (const { at } of doors) expect(at.x).toBeGreaterThan(edge);
+  });
+
   test("is the building's shape when the photo shows it, and reaches a little past the outer walls", () => {
     const { sign, size } = reading("second/01");
     const at = (points: [number, number][]) => points.map(([x, y]) => ({ x, y }));

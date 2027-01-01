@@ -61,6 +61,7 @@ type Leg = { from: string; to: string; hallway: Hallway };
 
 // Shares of the photo's diagonal.
 const SAME_PLACE = 0.015; // Points closer than this are the same place, given how precisely Gemini points.
+const SAME_LINE = 0.01; // Hallways side by side that are further apart than this are two. On sign 02 there's only a wall between them.
 const CENTRE_LINE = 0.005; // A door closer than this to the middle of the hallway has no clear side.
 const SHORT_BRANCH = 0.05; // A branch to an exit shorter than this looks like a door, not a hallway.
 const FAR_DOOR = 0.05; // A door further than this from its hallway was probably misread.
@@ -108,6 +109,7 @@ export function findRoute(
   const toPixels = ([y, x]: Point): XY => ({ x: (x / 1000) * size.width, y: (y / 1000) * size.height });
   const diagonal = Math.hypot(size.width, size.height);
   const samePlace = SAME_PLACE * diagonal;
+  const sameLine = SAME_LINE * diagonal;
 
   const nodes = new Map<string, SignNode>(sign.nodes.map((node) => [node.id, node]));
   const position = new Map<string, XY>(sign.nodes.map((node) => [node.id, toPixels(node.point)]));
@@ -123,7 +125,7 @@ export function findRoute(
       .map(({ id }) => ({ id, ...project(position.get(id)!, position.get(from)!, position.get(to)!) }))
       .map((node) => ({ ...node, walked: distance(node.point, position.get(from)!) }))
       .filter(({ distance: away, walked }) => {
-        return away <= samePlace && walked > samePlace && between(from, to) - walked > samePlace;
+        return away <= sameLine && walked > samePlace && between(from, to) - walked > samePlace;
       });
     const onIt = [from, to, ...along.map(({ id }) => id)];
     const parts = along
@@ -173,7 +175,7 @@ export function findRoute(
     const liesOn = (part: Hallway, whole: Hallway) =>
       between(part.a, part.b) > samePlace &&
       [part.a, part.b].every((id) => {
-        return project(position.get(id)!, position.get(whole.a)!, position.get(whole.b)!).distance <= samePlace;
+        return project(position.get(id)!, position.get(whole.a)!, position.get(whole.b)!).distance <= sameLine;
       });
     return isSameHallway(p, q) || (Math.min(angle, 180 - angle) < SAME_WAY_DEGREES && (liesOn(p, q) || liesOn(q, p)));
   };
@@ -453,7 +455,10 @@ export function findRoute(
   function findPassedDoors({ legs, insideStops }: (typeof walks)[number]): PassedDoor[] | null {
     if (sign.dropped.doors > 0) return null;
     const passed: PassedDoor[] = [];
+    const { from, to } = legs[legs.length - 1];
+    const wayOut = minus(position.get(to)!, position.get(from)!);
     for (const [index, door] of doors.entries()) {
+      if (to === end.id && dot(wayOut, minus(door.at, position.get(to)!)) > 0) continue; // Behind the exit. Often that's its own door.
       const answers = new Set(
         door.hallways.map((hallway) => {
           const leg = legs.find((candidate) => candidate.hallway === hallway);
@@ -515,7 +520,8 @@ function toHallwayText(turn: PlainTurn): string {
 }
 
 function turnText(turn: Step["turn"], isFirst: boolean): string {
-  if (turn === "around") return "Turn around.";
+  // Later on, it always leads into another hallway. Nobody turns around in the one they just walked through.
+  if (turn === "around") return isFirst ? "Turn around." : "Turn around. Take the hallway next to this one.";
   if (turn === "straight") return "Go straight ahead.";
   if (turn === "keep-left") return "Keep left.";
   if (turn === "keep-right") return "Keep right.";

@@ -38,6 +38,8 @@ describe("the samples", () => {
     expect(a?.destination.label).toBe("STAIR 2");
     expect(turns(b)).toEqual(["right", "around", "arrive"]);
     expect(b?.destination.label).toBe("STAIR 1");
+    // Without the second sentence, people would walk back through the same hallway, to where it's blocked.
+    expect(b?.text).toBe("Go right. Turn around. Take the hallway next to this one. You're at the exit, STAIR 1. Take the stairs.");
     expect(waysOut("apartments", true).a).toBeNull();
   });
 

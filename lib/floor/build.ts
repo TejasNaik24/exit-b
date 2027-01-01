@@ -44,7 +44,7 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
     ? [...picture.walls, ...wallsBetween(hallways, picture.walls, halfWidth)]
     : wallsAlong(hallways, halfWidth, closed);
   const doors = hallways.length === 0
-    ? seenDoors.map((at) => ({ at, angle: 0, width: 1 }))
+    ? seenDoors.map((at) => ({ at, angle: 0, width: 1, isPrinted: false }))
     : placeDoors(spots, hallways, walls, halfWidth);
   const exits = sign.nodes
     .filter(({ kind }) => PLACES.has(kind))
@@ -57,7 +57,7 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
   return {
     straight,
     halfWidth,
-    outline: picture?.outline ? grow(picture.outline, PAST_BUILDING) : sheetAround(straight, [...walls.flatMap(({ a, b }) => [a, b]), ...exits.map(({ at }) => at), ...(start ? [start] : [])]),
+    outline: picture?.outline ? grow(picture.outline, PAST_BUILDING) : sheetAround(straight, [...walls.flatMap(({ a, b }) => [a, b]), ...[...doors, ...exits].map(({ at }) => at), ...(start ? [start] : [])]),
     hallways,
     walls: cutAll(walls, [
       ...(picture?.walls ? hallways.map((hallway) => boxAlong(hallway, clear)) : []),
@@ -132,11 +132,6 @@ function whereYouStand(sign: Sign, photo: Size, toFloor: number[], seen: Hallway
   const route = findRoute(sign, photo);
   const spot = spotAt(route ? move(toFloor, route.points[0]) : dot, seen);
   const isOff = route ? route.offHallway !== null : spot.away > 2 * halfWidth;
-  if (!isOff) {
-    const start = pointAt({ ...spot, past: 0, right: 0 }, hallways);
-    return { start, entry: start };
-  }
-  const own = hallways[spot.hallway];
-  const entry = pointAt({ ...spotAt(dot, [own]), hallway: spot.hallway, past: 0, right: 0 }, hallways);
-  return { start: dot, entry };
+  const entry = pointAt({ ...spot, past: 0, right: 0 }, hallways);
+  return { start: isOff ? dot : entry, entry };
 }

@@ -6,7 +6,7 @@ const round = ({ x, y }: { x: number; y: number }) => ({ x: Math.round(x * 100) 
 
 describe("how a plan draws an open door", () => {
   // The wall runs to the right, the hallway is on its right, so below it. The room is above.
-  const door = { at: { x: 10, y: 5 }, angle: 0, width: 2 };
+  const door = { at: { x: 10, y: 5 }, angle: 0, width: 2, isPrinted: false };
 
   it("hangs at one end of the opening and stands open into the room", () => {
     expect(swingOf(door).leaf.map(round)).toEqual([{ x: 9, y: 5 }, { x: 9, y: 3 }]);

@@ -64,7 +64,13 @@ export type FloorExit = {
 };
 
 /** `angle` is the direction of the wall the door is in, with the hallway on its right. */
-export type FloorDoor = { at: XY; angle: number; width: number };
+export type FloorDoor = {
+  at: XY;
+  angle: number;
+  width: number;
+  /** The printed wall has a gap here. That says better than Gemini where the door is. */
+  isPrinted: boolean;
+};
 
 export type Floor = {
   straight: Straight;

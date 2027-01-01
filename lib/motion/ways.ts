@@ -1,7 +1,10 @@
 import { placeBlockage } from "../floor/blockage";
 import { buildFloor } from "../floor/build";
+import { pointAt, spotAt } from "../floor/doors";
+import { fromLine } from "../floor/geometry";
 import { drawLine } from "../floor/line";
 import { plainNames } from "../floor/names";
+import { move } from "../floor/straighten";
 import type { Floor, Picture, Size, Wave } from "../floor/types";
 import { spreadWave } from "../floor/wave";
 import { findBackup } from "../sign/backup";
@@ -46,5 +49,26 @@ export type Plan = {
 export function planOf({ sign: read, size, picture }: { sign: Sign; size: Size; picture: Picture | null }): Plan {
   const sign = plainNames(read);
   const floor = buildFloor(sign, size, picture);
-  return { sign, size, floor, wave: spreadWave(floor), ways: waysOut(sign, size, floor, false), stepFree: waysOut(sign, size, floor, true) };
+  const shown = withPrintedDoors(sign, size, floor);
+  return { sign, size, floor, wave: spreadWave(floor), ways: waysOut(shown, size, floor, false), stepFree: waysOut(shown, size, floor, true) };
+}
+
+/**
+ * The same sign, with the doors where the printed wall has its gaps, as on the floor. Gemini only knows roughly where they are,
+ * so it can see one a little behind you that is really ahead of you. Then the words would count one less than the floor shows.
+ */
+function withPrintedDoors(sign: Sign, size: Size, { straight, hallways, doors, seen }: Floor): Sign {
+  const seenHallways = hallways.map(({ from, to }, i) => ({ from, to, a: seen.hallways[i][0], b: seen.hallways[i][1] }));
+  return {
+    ...sign,
+    doors: sign.doors.map((door, i) => {
+      if (!doors[i].isPrinted) return door;
+      const spot = spotAt(doors[i].at, hallways);
+      const { from, to } = hallways[spot.hallway];
+      // It only moves along the hallway. If Gemini saw it in the middle, it may be one to go through, and doesn't count.
+      const { right } = fromLine(seen.doors[i], seenHallways[spot.hallway]);
+      const { x, y } = move(straight.toPhoto, pointAt({ ...spot, right }, seenHallways));
+      return { ...door, edge: [from, to], point: [(1000 * y) / size.height, (1000 * x) / size.width] };
+    }),
+  };
 }

@@ -67,7 +67,7 @@ export function placeDoors(spots: Spot[], hallways: Hallway[], walls: Wall[], ha
     const isFar = Math.hypot(spot.past, spot.right) > Math.max(2.5 * halfWidth, 4);
     const from = pointAt({ ...spot, past: 0, right: isPastEnd ? spot.right : 0 }, hallways);
     const at = isFar ? pointAt(spot, hallways) : (firstWall(from, out, walls, 2.5 * halfWidth) ?? ahead(from, out, halfWidth));
-    return { at, angle: out + Math.PI / 2, width: usual };
+    return { at, angle: out + Math.PI / 2, width: usual, isPrinted: false };
   });
 
   hallways.forEach((hallway, index) => {
@@ -84,7 +84,7 @@ export function placeDoors(spots: Spot[], hallways: Hallway[], walls: Wall[], ha
         if (!gap) return;
         const along = inside(gap, own[i].along);
         const at = pointAt({ hallway: index, share: along / length, past: 0, right: side * gap.out }, hallways);
-        doors[own[i].door] = { ...doors[own[i].door], at, width: Math.min(DOOR.widest * 1.5, gap.to - gap.from) };
+        doors[own[i].door] = { ...doors[own[i].door], at, width: Math.min(DOOR.widest * 1.5, gap.to - gap.from), isPrinted: true };
       });
     }
   });

@@ -69,6 +69,19 @@ describe("drawLine", () => {
     });
   });
 
+  // In a room near a corner, the closest hallway isn't always where the route begins.
+  test.each([["sample/apartments", [475, 445]], ["first/05", [795, 244]], ["first/03", [113, 430]]] as [string, [number, number]][])(
+    "%s, in a room at %s: never through a wall either",
+    (name, youAreHere) => {
+      const { sign: read, size, picture } = INPUTS.find((one) => one.name.startsWith(name))!;
+      const sign = { ...read, youAreHere, insideRoom: true };
+      const floor = buildFloor(sign, size, picture);
+      const { points } = drawLine(findRoute(sign, size)!, floor)!;
+      expect(points[0]).toEqual(floor.start);
+      for (const [i, b] of points.slice(1).entries()) expect(isClear(floor.walls, { a: points[i], b }, 0.3)).toBe(true);
+    },
+  );
+
   test.each(lines)("$name $which: the distances and steps fit together", ({ route, line }) => {
     expect(line.seen).toHaveLength(line.points.length);
     expect(line.walked).toHaveLength(line.points.length);

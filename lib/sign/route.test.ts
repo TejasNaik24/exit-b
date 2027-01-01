@@ -274,6 +274,13 @@ describe("directions", () => {
     expect(route?.text).toBe("Go right. You're at the exit, Stair B. Take the stairs.");
   });
 
+  // Sign 10 has five doors behind its exit. They're the entrance itself.
+  test("doesn't count doors behind the exit", () => {
+    const door = (x: number) => ({ point: [470, x] as [number, number], label: null, edge: ["J1", "A"] as [string, string] });
+    expect(findRoute(testSign({ doors: [...floor.doors, door(60), door(90)] }), SIZE)?.steps[0].doors).toEqual({ left: 0, right: 2 });
+    expect(findRoute(testSign({ doors: [...floor.doors, door(60), door(110)] }), SIZE)?.steps[0].doors).toEqual({ left: 0, right: 3 });
+  });
+
   test("says when to turn", () => {
     expect(findRoute(floor, SIZE, { noStairs: true })?.text).toBe(
       "Go left. Pass 2 doors on your right. Turn right. You're at the exit, Ramp.",
