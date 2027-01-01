@@ -4,7 +4,7 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { MissingKeyError } from "../../lib/gemini";
-import { QuotaExceededError } from "../../lib/sign/readSign";
+import { ModelUnavailableError } from "../../lib/sign/readSign";
 import { parseSign } from "../../lib/sign/schema";
 import { SIZE, testReading } from "../../lib/sign/testFloor";
 import { cacheKey, runSigns, type RunOptions } from "./run";
@@ -100,7 +100,7 @@ describe("runSigns", () => {
 
   test("skips a model that hit its limit and finishes the others", async () => {
     const results = await runSigns(options, deps(async (model) => {
-      if (model === "model-a") throw new QuotaExceededError("daily limit");
+      if (model === "model-a") throw new ModelUnavailableError("daily limit");
       return answer();
     }));
     expect(calls).toEqual(["model-a", "model-b", "model-b"]);
@@ -110,7 +110,7 @@ describe("runSigns", () => {
   test("still uses saved readings for a model that hit its limit", async () => {
     await runSigns({ ...options, only: "two.jpg" }, deps());
     const results = await runSigns(options, deps(async () => {
-      throw new QuotaExceededError("daily limit");
+      throw new ModelUnavailableError("daily limit");
     }));
     expect(results.map((r) => r.ok)).toEqual([false, false, true, true]);
   });

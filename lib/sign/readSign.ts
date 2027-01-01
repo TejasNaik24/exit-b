@@ -44,11 +44,11 @@ export type CreateFn = (request: {
   response_format: { type: "text"; mime_type: "application/json"; schema: Record<string, unknown> };
 }) => Promise<{ status?: string; output_text?: string; continuation_ids?: string[] }>;
 
-/** The model has no quota left for now. Trying again soon won't help. */
-export class QuotaExceededError extends Error {
+/** The model is out of quota or too busy. Trying again soon won't help. */
+export class ModelUnavailableError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "QuotaExceededError";
+    this.name = "ModelUnavailableError";
   }
 }
 
@@ -63,6 +63,8 @@ export class SignReadError extends Error {
 const TIMEOUT_MS = 600_000; // gemini-helium took 162 s on a simple sign.
 const BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
 const LONGEST_WAIT_MS = 120_000;
+// Busy answers seem to count toward the daily limit, which is only 20 for gemini-3.8-flash on the free tier.
+const BUSY_RETRIES = 1;
 
 const callGemini: CreateFn = (request) =>
   getGemini().interactions.create(request, {
@@ -79,14 +81,19 @@ function unwrap(error: unknown): unknown {
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+type ApiErrorBody = { code?: unknown; message?: unknown };
 type ApiErrorLike = {
   status?: number;
   headers?: Headers;
-  error?: { code?: unknown; error?: { code?: unknown } };
+  error?: ApiErrorBody & { error?: ApiErrorBody };
 };
 
-function isDailyLimit({ status, error }: ApiErrorLike): boolean {
-  return status === 429 && (error?.code ?? error?.error?.code) === "quota_exceeded";
+const bodyOf = ({ error }: ApiErrorLike): ApiErrorBody => error?.error ?? error ?? {};
+
+/** The docs give daily limits their own code, but real ones only differ from a short pause in their wording. */
+function isDailyLimit(error: ApiErrorLike): boolean {
+  const { code, message } = bodyOf(error);
+  return error.status === 429 && (code === "quota_exceeded" || /per day/i.test(String(message)));
 }
 
 function waitBefore(retry: number, headers?: Headers): number {
@@ -133,14 +140,15 @@ export async function readSign(
       } catch (thrown) {
         const error = unwrap(thrown);
         const { status, headers } = error as ApiErrorLike;
-        if (isDailyLimit(error as ApiErrorLike)) {
-          throw new QuotaExceededError(`${model} has reached its daily limit`);
-        }
         if (status !== 429 && status !== 503) throw error;
+        const { message } = bodyOf(error as ApiErrorLike);
+        if (isDailyLimit(error as ApiErrorLike)) {
+          throw new ModelUnavailableError(`${model} has reached its daily limit. ${message}`);
+        }
         const wait = waitBefore(retry, headers);
-        if (retry === BACKOFF_MS.length || wait > LONGEST_WAIT_MS) {
-          if (status === 503) throw error;
-          throw new QuotaExceededError(`${model} is still rate limited after ${retry} retries`);
+        if (retry === (status === 503 ? BUSY_RETRIES : BACKOFF_MS.length) || wait > LONGEST_WAIT_MS) {
+          const problem = status === 503 ? "too busy" : "still rate limited";
+          throw new ModelUnavailableError(`${model} is ${problem}. ${message}`);
         }
         await sleep(wait);
       }

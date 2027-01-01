@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MissingKeyError } from "../../lib/gemini";
 import { findBackup } from "../../lib/sign/backup";
-import { QuotaExceededError, readerFingerprint, SignReadError, type readSign, type Resolution } from "../../lib/sign/readSign";
+import { ModelUnavailableError, readerFingerprint, SignReadError, type readSign, type Resolution } from "../../lib/sign/readSign";
 import { findRoute } from "../../lib/sign/route";
 import { parseSign, type Sign } from "../../lib/sign/schema";
 import { drawOverlay } from "./overlay";
@@ -69,7 +69,7 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
   const { photosDir, resultsDir, models, delayMs, resolution } = options;
   const photos = await findPhotos(options);
   const results: Result[] = [];
-  const outOfQuota = new Map<string, string>();
+  const unavailable = new Map<string, string>();
   let hasCalled = false;
 
   for (const photo of photos) {
@@ -96,8 +96,8 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
         let result = await load(join(folder, `${name}.json`), key);
         const cached = result !== null;
         if (!result) {
-          const limit = outOfQuota.get(model);
-          if (limit) throw new Error(`Skipped: ${limit}`);
+          const reason = unavailable.get(model);
+          if (reason) throw new Error(`Skipped: ${reason}`);
           if (hasCalled) await sleep(delayMs);
           hasCalled = true;
           log(`${photo}: reading with ${model}...`);
@@ -118,7 +118,7 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
       } catch (error) {
         if (error instanceof MissingKeyError) throw error;
         const { message } = error as Error;
-        if (error instanceof QuotaExceededError) outOfQuota.set(model, message);
+        if (error instanceof ModelUnavailableError) unavailable.set(model, message);
         if (error instanceof SignReadError) await writeFile(join(folder, `${name}.failed.txt`), error.rawText);
         log(`${photo}: ${model} failed. ${message}`);
         results.push({ ok: false, photo, model, error: message });
