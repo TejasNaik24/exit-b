@@ -59,6 +59,23 @@ describe("runSigns", () => {
     expect(existsSync(join(options.resultsDir, "index.html"))).toBe(true);
   });
 
+  test("finds a backup for every route", async () => {
+    const [first] = await runSigns(options, deps());
+    expect(first).toMatchObject({ green: { destination: { id: "C" } }, backup: { destination: { id: "B" } } });
+  });
+
+  test("puts the right answers on the page, and never gives them to Gemini", async () => {
+    const sent: unknown[] = [];
+    const read = async (...args: unknown[]) => {
+      sent.push(args);
+      return answer();
+    };
+    const sign = { file: "one.jpg", url: "", author: "", license: "", answer: "Left to Stair 2.", backup: null };
+    await runSigns({ ...options, testSet: [sign] }, { ...deps(), read });
+    expect(readFileSync(join(options.resultsDir, "index.html"), "utf8")).toContain("Left to Stair 2.");
+    expect(sent[0]).toEqual([{ data: expect.any(Buffer), mimeType: "image/jpeg" }, "model-a", { resolution: "high" }]);
+  });
+
   test("waits between calls, but not before the first", async () => {
     await runSigns(options, deps());
     expect(waits).toEqual([5000, 5000, 5000]);

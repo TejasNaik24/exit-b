@@ -4,6 +4,7 @@ import { readSign } from "../lib/sign/readSign";
 import { fail, loadEnv } from "./lib/env";
 import { TABLE_HEAD, tableRow } from "./lib/report";
 import { runSigns } from "./lib/run";
+import { testSet } from "./lib/testSet";
 
 const DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-helium";
 
@@ -34,6 +35,7 @@ async function main() {
       only: values.only,
       delayMs: delay * 1000,
       resolution,
+      testSet,
     },
     {
       read: readSign,

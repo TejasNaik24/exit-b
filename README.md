@@ -14,14 +14,15 @@ npm run dev
 
 ## Test how well Gemini reads signs
 
-Put photos of evacuation maps in `test-signs/` (HEIC, JPEG, PNG or WebP), then:
-
 ```bash
-npm run models   # list the models your key can call
-npm run signs    # read every photo with every model
+npm run get-signs   # download 15 photos of real signs into test-signs/
+npm run models      # list the models your key can call
+npm run signs       # read every photo with every model
 ```
 
-Open `results/index.html` to compare them. HEIC photos need macOS.
+Open `results/index.html` to compare them. Each photo shows the right answer, the route our code found in green, and its backup in orange for when that exit is blocked.
+
+The 15 photos and their answers are listed in `scripts/test-set.json`, and credited in [CREDITS.md](CREDITS.md). You can add your own photos to `test-signs/` too (HEIC, JPEG, PNG or WebP). HEIC needs macOS.
 
 `npm run signs` takes these options after `--`:
 

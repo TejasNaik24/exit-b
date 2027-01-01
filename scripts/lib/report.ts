@@ -2,6 +2,7 @@ import type { Route } from "../../lib/sign/route";
 import type { Sign } from "../../lib/sign/schema";
 import { COLORS } from "./overlay";
 import { escapeHtml } from "./escape";
+import type { TestSign } from "./testSet";
 
 export type Result =
   | {
@@ -13,6 +14,8 @@ export type Result =
       sign: Sign;
       /** The route our code finds while ignoring the printed ones. */
       green: Route | null;
+      /** The way out if that exit can't be used. */
+      backup: Route | null;
       /** Path from the results folder. */
       overlay: string;
     }
@@ -58,7 +61,10 @@ const list = (title: string, items: string[]) =>
 function card(result: Result): string {
   const title = `<h3>${escapeHtml(result.model)}</h3>`;
   if (!result.ok) return `<article>${title}<p class="bad">${escapeHtml(result.error)}</p></article>`;
-  const { sign, green, seconds, overlay } = result;
+  const { sign, green, backup, seconds, overlay } = result;
+  const noRoute = sign.youAreHere ? "No route found" : "No route: can't tell where you are";
+  const directions = (title: string, route: Route | null, missing: string) =>
+    `<h4>${title}</h4><p class="${route ? "directions" : "bad"}">${escapeHtml(route?.text ?? missing)}</p>`;
   const src = escapeHtml(overlay.split("/").map(encodeURIComponent).join("/"));
   const facts = [
     `${seconds.toFixed(1)} s`,
@@ -71,8 +77,8 @@ function card(result: Result): string {
   return `<article>${title}
 <p class="facts">${facts.map(escapeHtml).join(" · ")}</p>
 <a href="${src}"><img src="${src}" alt="What ${escapeHtml(result.model)} read" loading="lazy"></a>
-<h4>Directions (green route)</h4>
-<p class="${green ? "directions" : "bad"}">${escapeHtml(green?.text ?? "No route found")}</p>
+${directions("Directions (green)", green, noRoute)}
+${green ? directions("If that exit is blocked (orange)", backup, "No route left") : ""}
 ${list("Warnings", sign.warnings)}${list("Gemini was unsure about", sign.unsure)}</article>`;
 }
 
@@ -83,9 +89,19 @@ const LEGEND: [keyof typeof COLORS, string][] = [
   ["youAreHere", "you are here"],
   ["printed", "printed routes"],
   ["computed", "route our code found"],
+  ["backup", "backup if that exit is blocked"],
 ];
 
-export function buildPage(results: Result[]): string {
+function rightAnswer(sign: TestSign | undefined): string {
+  if (!sign) return "";
+  const rows = [["Answer", sign.answer], ["Backup", sign.backup ?? "None"], ["Note", sign.note ?? ""]];
+  return `<dl>${rows
+    .filter(([, text]) => text)
+    .map(([name, text]) => `<dt>${name}</dt><dd>${escapeHtml(text)}</dd>`)
+    .join("")}</dl>`;
+}
+
+export function buildPage(results: Result[], testSet: TestSign[] = []): string {
   const cells = (tag: string, row: string[]) =>
     `<tr>${row.map((cell) => `<${tag}>${escapeHtml(cell)}</${tag}>`).join("")}</tr>`;
   const photos = [...new Set(results.map((result) => result.photo))];
@@ -109,6 +125,9 @@ export function buildPage(results: Result[]): string {
   img { width: 100%; height: auto; margin-top: .5rem; }
   .legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; padding: 0; list-style: none; }
   .legend span { display: inline-block; width: 1.5rem; height: .4rem; margin-right: .4rem; vertical-align: middle; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .15rem 1rem; max-width: 60rem; margin: 0 0 1.25rem; }
+  dt { font-weight: 600; }
+  dd { margin: 0; }
   .facts { font-size: .9rem; }
   .directions { font-size: 1.1rem; }
   .bad { color: light-dark(#b3261e, #ff8a80); }
@@ -120,7 +139,8 @@ export function buildPage(results: Result[]): string {
 ${photos
   .map((photo) => {
     const cards = results.filter((result) => result.photo === photo).map(card);
-    return `<h2>${escapeHtml(photo)}</h2><section class="photo">${cards.join("\n")}</section>`;
+    const answer = rightAnswer(testSet.find(({ file }) => file === photo));
+    return `<h2>${escapeHtml(photo)}</h2>${answer}<section class="photo">${cards.join("\n")}</section>`;
   })
   .join("\n")}
 </html>

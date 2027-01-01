@@ -3,12 +3,14 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MissingKeyError } from "../../lib/gemini";
+import { findBackup } from "../../lib/sign/backup";
 import { QuotaExceededError, readerFingerprint, SignReadError, type readSign, type Resolution } from "../../lib/sign/readSign";
 import { findRoute } from "../../lib/sign/route";
 import { parseSign, type Sign } from "../../lib/sign/schema";
 import { drawOverlay } from "./overlay";
 import { isPhoto, preparePhoto, type Photo } from "./photo";
 import { buildPage, type Result } from "./report";
+import type { TestSign } from "./testSet";
 
 export type RunOptions = {
   photosDir: string;
@@ -17,6 +19,8 @@ export type RunOptions = {
   only?: string;
   delayMs: number;
   resolution: Resolution;
+  /** The right answers, for the results page only. */
+  testSet?: TestSign[];
 };
 
 type Dependencies = {
@@ -106,9 +110,11 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
         }
         const { sign, seconds } = result;
         const green = findRoute(sign, prepared, { ignorePrinted: true });
-        await drawOverlay(join(folder, "photo.jpg"), prepared, sign, green, join(folder, `${name}.overlay.jpg`));
+        const backup = green && findBackup(sign, prepared, green);
+        const overlay = `${photo}/${name}.overlay.jpg`;
+        await drawOverlay(join(folder, "photo.jpg"), prepared, sign, { green, backup }, join(resultsDir, overlay));
         log(`${photo}: ${model} ${cached ? "already saved" : `took ${seconds.toFixed(1)} s`}`);
-        results.push({ ok: true, photo, model, seconds, cached, sign, green, overlay: `${photo}/${name}.overlay.jpg` });
+        results.push({ ok: true, photo, model, seconds, cached, sign, green, backup, overlay });
       } catch (error) {
         if (error instanceof MissingKeyError) throw error;
         const { message } = error as Error;
@@ -120,6 +126,6 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
     }
   }
 
-  await writeFile(join(resultsDir, "index.html"), buildPage(results));
+  await writeFile(join(resultsDir, "index.html"), buildPage(results, options.testSet));
   return results;
 }

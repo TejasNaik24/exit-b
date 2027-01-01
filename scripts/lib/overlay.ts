@@ -10,14 +10,15 @@ export const COLORS = {
   youAreHere: "#e53935",
   printed: "#1e66f5",
   computed: "#12a150",
+  backup: "#ff7a00",
 };
 
-/** Saves a copy of the photo with everything that was read, and the route we found, drawn on it. */
+/** Saves a copy of the photo with everything that was read, and the routes we found, drawn on it. */
 export async function drawOverlay(
   photo: string,
   size: { width: number; height: number },
   sign: Sign,
-  green: Route | null,
+  { green, backup }: { green: Route | null; backup: Route | null },
   destination: string,
 ): Promise<void> {
   const { width, height } = size;
@@ -40,8 +41,9 @@ export async function drawOverlay(
         )
       : "",
     ...sign.edges.map(({ from, to }) => line([nodes.get(from)!, nodes.get(to)!], COLORS.hallway, 3)),
-    // Blue is wide and green is narrow, so both show where they overlap.
-    ...sign.printedRoutes.map(({ nodeIds }) => line(nodeIds.map((id) => nodes.get(id)!), COLORS.printed, 9)),
+    // Each one is narrower than the one below it, so they all show where they overlap.
+    ...sign.printedRoutes.map(({ nodeIds }) => line(nodeIds.map((id) => nodes.get(id)!), COLORS.printed, 11)),
+    backup ? line(backup.points, COLORS.backup, 7.5) : "",
     green ? line(green.points, COLORS.computed, 4) : "",
     ...sign.doors.map((door) => dot(at(door.point), COLORS.door, 4)),
     ...sign.nodes.map((node) => {
