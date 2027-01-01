@@ -1,11 +1,11 @@
 "use client";
 
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { floorAt, photoBox, project } from "@/lib/floor/camera";
+import { behindTop, edgesOf, fitCamera, floorAt, photoBox, project } from "@/lib/floor/camera";
 import { isInside } from "@/lib/floor/geometry";
 import { atDoor, barrierBox, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
 import { firstMark, moveMark } from "@/lib/floor/mark";
-import { numbersOn } from "@/lib/floor/rooms";
+import { edgeOf, numbersOn } from "@/lib/floor/rooms";
 import { type FloorSign, isMust, signsOn, youAt } from "@/lib/floor/signs";
 import { stepAt, stretchOf } from "@/lib/floor/steps";
 import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
@@ -75,6 +75,7 @@ type Props = Partial<Wish> & {
   onCamera?: (camera: Camera, screen: Size) => void;
 };
 
+const USUAL: Size = { width: 1100, height: 700 };
 const HOME: View = { turn: 0, tilt: 0.58, zoom: 1, focus: { x: 50, y: 30 } };
 // Pixels that no sign may cover, around where you stand and where a line ends.
 const DOT = 26;
@@ -105,10 +106,14 @@ export function Floor({
   const ways = noStairs ? plan.stepFree : plan.ways;
   const rest = isBlocked ? ways.blocked : ways.normal;
   const fitted = useMemo(() => fitLook(look, plan.floor.halfWidth), [look, plan]);
-  /** They lie in the part of each room that the wall in front doesn't hide. */
-  const hidden = fitted.wallHeight * Math.tan(view?.tilt ?? HOME.tilt);
   const hasNumbers = look.numbers !== undefined;
-  const numbers = useMemo(() => (hasNumbers ? numbersOn(plan, hidden) : []), [plan, hasNumbers, hidden]);
+  const { turn, tilt } = { ...HOME, ...view };
+  /** They lie where no wall hides them, in a usual window. They can't move with its size, or the floor would have to be built again. */
+  const numbers = useMemo(() => {
+    if (!hasNumbers) return [];
+    const camera = fitCamera(edgesOf(plan.floor, fitted.wallHeight), { ...HOME, turn, tilt }, USUAL, { x: 0, y: 0, ...USUAL });
+    return numbersOn(plan, (wall) => behindTop(camera, fitted.wallHeight, wall));
+  }, [plan, hasNumbers, fitted, turn, tilt]);
   const signs = useMemo(() => {
     const all = signsOn(plan, says.noStairs ? plan.stepFree : plan.ways, says.isClosed, hasBlockedSign);
     return [...(isAsking ? [youAt({ x: 0, y: 0 })] : []), ...(numbers.length > 0 ? all.filter(({ kind }) => kind !== "room") : all)];
@@ -156,12 +161,11 @@ export function Floor({
     }));
     const clear = (pixel: XY | null, size: number): Rect[] => (pixel ? [{ x: pixel.x - size / 2, y: pixel.y - size / 2, width: size, height: size }] : []);
     const lines = [ways.normal, ways.blocked].flatMap(({ way }) => (way ? [way.points] : []));
-    const written = numbers.map(({ at, width }) => [{ x: at.x - width / 2, y: at.y }, { x: at.x + width / 2, y: at.y }]);
     const barrier = ways.blocked.blockage && barrierBox(ways.blocked.blockage, plan.floor.halfWidth, fitted.wallHeight, camera, screen);
     const placed = placeLabels(labels, {
       free: spacesOf(space.current!).all,
       keepClear: [...clear(you && on(you), DOT), ...lines.flatMap((points) => clear(on(points[points.length - 1]), TIP)), ...(barrier ? [barrier] : [])],
-      lines: [...lines, ...written].map((points) => points.flatMap((point) => on(point) ?? [])),
+      lines: [...lines, ...numbers.map(edgeOf)].map((points) => points.flatMap((point) => on(point) ?? [])),
       before,
     });
     for (const element of layer.current!.children as HTMLCollectionOf<HTMLElement>) {

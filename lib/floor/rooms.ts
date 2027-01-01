@@ -27,20 +27,35 @@ export type FloorNumber = { text: string; at: XY; height: number; width: number 
 
 const TALLEST = 2.4;
 const DIGIT = 0.58; // How wide a digit is, for a font of height 1. Hardly any is wider.
+const HIGH = 0.72; // And how high.
 const SIDES = 0.72; // The share of its room a number may take, across and from front to back.
 const FRONT = 0.55;
 
-/** Every number, big and in the part of its room that you can see. `hidden` is how much floor the wall in front hides. */
-export function numbersOn({ sign, floor }: Pick<Plan, "sign" | "floor">, hidden: number): FloorNumber[] {
+/** Every number, big and in the middle of what you can see of its room. `behindTop` is the floor that the top of a wall covers. */
+export function numbersOn({ sign, floor }: Pick<Plan, "sign" | "floor">, behindTop: (wall: XY) => XY): FloorNumber[] {
   const labels = sign.doors.map(({ label }) => label);
   return roomNumbers(labels, floor).map(({ door, corners }) => {
     const [xs, ys] = [corners.map(({ x }) => x), corners.map(({ y }) => y)];
     const [left, right, back, front] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const text = labels[door]!;
-    const seen = Math.max((front - back) / 2, front - back - hidden);
-    const height = Math.min(TALLEST, (SIDES * (right - left)) / (DIGIT * text.length), FRONT * seen);
-    return { text, at: { x: (left + right) / 2, y: back + seen / 2 }, height, width: DIGIT * text.length * height };
+    const [first, last] = [behindTop({ x: left, y: back }), behindTop({ x: right, y: front })];
+    const [across, deep] = [inSight(left, right, first.x, last.x), inSight(back, front, first.y, last.y)];
+    const height = Math.min(TALLEST, (SIDES * (right - left)) / (DIGIT * text.length), FRONT * deep.size);
+    return { text, at: { x: across.middle, y: deep.middle }, height, width: DIGIT * text.length * height };
   });
+}
+
+/** The line around a number, for signs that would rather not cover it. */
+export function edgeOf({ at, width, height }: FloorNumber): XY[] {
+  const [x, y] = [width / 2, (HIGH * height) / 2];
+  return [[-x, -y], [x, -y], [x, y], [-x, y], [-x, -y]].map(([dx, dy]) => ({ x: at.x + dx, y: at.y + dy }));
+}
+
+/** What the walls at both ends of a room leave to see. At least half of it, or the number gets too small. */
+function inSight(from: number, to: number, first: number, last: number) {
+  const half = (from + to) / 2;
+  const [start, end] = [Math.min(half, Math.max(from, first)), Math.max(half, Math.min(to, last))];
+  return { middle: (start + end) / 2, size: end - start };
 }
 
 export function roomNumbers(labels: (string | null)[], { doors, walls, seen, hallways }: Floor): RoomNumber[] {

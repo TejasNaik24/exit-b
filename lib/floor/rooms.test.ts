@@ -6,7 +6,7 @@ import { reading } from "../sign/fixtures/readings";
 import type { Sign } from "../sign/schema";
 import { firstWall } from "./doors";
 import { distance } from "./geometry";
-import { type FloorNumber, numbersOn, type RoomNumber, roomNumbers } from "./rooms";
+import { edgeOf, type FloorNumber, numbersOn, type RoomNumber, roomNumbers } from "./rooms";
 import { HOTEL_NUMBERS, inHotel, INPUTS, SAMPLE_INPUTS } from "./testing";
 import type { Floor, FloorDoor, Picture, Size, Wall, XY } from "./types";
 
@@ -84,10 +84,12 @@ describe("numbersOn", () => {
     const { walls, doors } = rowOf(count);
     return { sign: { doors: labels.map((label) => ({ label })) } as unknown as Sign, floor: floorWith(walls, doors) };
   };
+  /** No wall hides anything, like from straight above. */
+  const inSight = (p: XY) => p;
   const boxOf = ({ at, width, height }: FloorNumber) => ({ left: at.x - width / 2, right: at.x + width / 2, top: at.y - height / 2, bottom: at.y + height / 2 });
 
   test("a number fits into its room, and a longer one gets smaller", () => {
-    const [short, long] = numbersOn(rooms(["1", "1234567", null]), 0);
+    const [short, long] = numbersOn(rooms(["1", "1234567", null]), inSight);
     expect(short).toMatchObject({ text: "1", at: { x: 3, y: 4 }, height: 2.4 });
     expect(long.height).toBeLessThan(1.2);
     expect(boxOf(long).left).toBeGreaterThan(6.3);
@@ -95,17 +97,41 @@ describe("numbersOn", () => {
   });
 
   test("it lies in the part of the room that the wall in front doesn't hide", () => {
-    const [number] = numbersOn(rooms(["12", null, null]), 3);
+    const [number] = numbersOn(rooms(["12", null, null]), ({ x, y }) => ({ x, y: y - 3 }));
     expect(number.at.y).toBeCloseTo(2.5);
     expect(boxOf(number).bottom).toBeLessThan(5);
     expect(boxOf(number).top).toBeGreaterThan(0.3);
   });
 
+  test("the same with a wall beside it: seen from the right, the right wall hides floor, and from the left, the left one", () => {
+    const [fromRight] = numbersOn(rooms(["12", null, null]), ({ x, y }) => ({ x: x - 2, y }));
+    expect(fromRight.at.x).toBeCloseTo(2);
+    const [fromLeft] = numbersOn(rooms(["12", null, null]), ({ x, y }) => ({ x: x + 2, y }));
+    expect(fromLeft.at.x).toBeCloseTo(4);
+    for (const { at } of [fromRight, fromLeft]) expect(at.y).toBeCloseTo(4);
+  });
+
+  test("walls never push it out of the back half of its room", () => {
+    const [number] = numbersOn(rooms(["12", null, null]), ({ x, y }) => ({ x: x - 20, y: y - 20 }));
+    expect(number.at).toEqual({ x: 1.5, y: 2 });
+  });
+
   test("the hotel has all of its numbers, big enough to read", () => {
-    const numbers = numbersOn(planOf(SAMPLE_INPUTS.find(({ name }) => name === "sample/hotel")!), 1.5);
+    const numbers = numbersOn(planOf(SAMPLE_INPUTS.find(({ name }) => name === "sample/hotel")!), ({ x, y }) => ({ x, y: y - 1.5 }));
     expect(numbers.map(({ text }) => text).sort()).toEqual(Object.keys(HOTEL_NUMBERS).sort());
     for (const { height } of numbers) expect(height).toBeGreaterThan(1.5);
   });
+});
+
+test("a sign on any part of a number crosses its edge", () => {
+  const edge = edgeOf({ text: "12", at: { x: 10, y: 5 }, height: 2, width: 3 });
+  expect(edge[0]).toEqual(edge.at(-1)); // It goes all the way around.
+  const [xs, ys] = [edge.map(({ x }) => x), edge.map(({ y }) => y)];
+  expect([Math.min(...xs), Math.max(...xs)]).toEqual([8.5, 11.5]);
+  expect(Math.max(...ys) - 5).toBeCloseTo(5 - Math.min(...ys));
+  // Digits are about seven tenths as high as their font.
+  expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(1.3);
+  expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(1.6);
 });
 
 describe("roomNumbers", () => {

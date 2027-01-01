@@ -109,6 +109,12 @@ export function floorAt({ position, right, up, back, fov, offset }: Camera, pixe
   return { x: position[0] + ray[0] * length, y: position[2] + ray[2] * length };
 }
 
+/** The place on the floor that the top of a wall covers, for a wall that stands at `p`. */
+export function behindTop({ position: [x, high, y] }: Camera, wallHeight: number, p: XY): XY {
+  const further = high / (high - wallHeight);
+  return { x: x + (p.x - x) * further, y: y + (p.y - y) * further };
+}
+
 /** Zooms in or out around a place on the floor, which stays where it is on the screen. */
 export function zoomAt(view: View, factor: number, place: XY, { width, depth }: { width: number; depth: number }): View {
   const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor));

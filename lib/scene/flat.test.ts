@@ -205,7 +205,7 @@ test("something in the way stands where it belongs", async () => {
 });
 
 test("the rooms' numbers lie in their rooms, in the page's own font", async () => {
-  const numbers = numbersOn(plan, 0);
+  const numbers = numbersOn(plan, (wall) => wall);
   const { stage, drawn } = await open({ look: { ...GREY, numbers: "#222233" }, numbers, font: { weight: "600", family: "Afacad" } });
   const camera = stage.show(shotOf(buildAt(SHOT_MS, normal)))!;
   const written = drawn.filter(({ what }) => what.startsWith("text"));

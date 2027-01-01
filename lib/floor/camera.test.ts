@@ -2,7 +2,7 @@ import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { ALL } from "../sign/fixtures/readings";
 import { buildFloor } from "./build";
-import { between, closeUp, cornersOf, edgesOf, fitCamera, floorAt, photoBox, project, zoomAt } from "./camera";
+import { behindTop, between, closeUp, cornersOf, edgesOf, fitCamera, floorAt, photoBox, project, zoomAt } from "./camera";
 import type { Camera, Rect, Size, View, XYZ } from "./types";
 
 const HOME: View = { turn: 0, tilt: 0.8, zoom: 1, focus: { x: 0, y: 0 } };
@@ -146,6 +146,18 @@ describe("floorAt", () => {
     const { screen, free } = screens[0];
     const camera = fitCamera(buildings[0], { ...HOME, tilt: 1.4 }, screen, free);
     expect(floorAt(camera, { x: 720, y: -4000 }, screen)).toBeNull();
+  });
+});
+
+test("behindTop is the place on the floor that the top of a wall covers", () => {
+  every((points, view, screen, free) => {
+    const camera = fitCamera(points, view, screen, free);
+    for (const p of [{ x: 0, y: 0 }, { x: 40, y: 20 }]) {
+      const hidden = behindTop(camera, 3, p);
+      const [top, floor] = [project(camera, [p.x, 3, p.y], screen)!, project(camera, [hidden.x, 0, hidden.y], screen)!];
+      expect(floor.x).toBeCloseTo(top.x, 4);
+      expect(floor.y).toBeCloseTo(top.y, 4);
+    }
   });
 });
 
