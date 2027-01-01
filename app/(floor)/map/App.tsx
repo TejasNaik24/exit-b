@@ -4,18 +4,18 @@ import Link from "next/link";
 import { useRef } from "react";
 import { Floor, type FloorHandle } from "@/components/Floor";
 import { useIsFlat } from "@/components/FloorTheater";
-import { useAddress, useOpenMap, useOpenPhoto, useSession } from "@/components/MapSession";
+import { useAddress, useOpenMap, useSession } from "@/components/MapSession";
 import { PhotoBox } from "@/components/PhotoBox";
+import { ProblemNote } from "@/components/ProblemNote";
+import { Samples } from "@/components/Samples";
 import { TakePhoto } from "@/components/TakePhoto";
 import { useArrived } from "@/components/useArrived";
-import { useCaughtPhotos } from "@/components/useCaughtPhotos";
 import { useFloorScreen } from "@/components/useFloorScreen";
 import { useSkip } from "@/components/useSkip";
+import { WaysIn } from "@/components/WaysIn";
 import type { OpenMap } from "@/lib/reading/session";
-import { SAMPLES } from "@/lib/samples";
 import { GREY } from "@/lib/scene/look";
 import { bigWords, blockWords, clock, countWords, type Help, leadsTo, type Message, moreWords, NOTICES, noWayOut, readingProblem, stairsWords, STEPS, whereAreYou } from "@/lib/words";
-import { ProblemNote } from "../ProblemNote";
 
 // Everything works here, and nothing has a look yet. That comes with the direction that gets picked.
 
@@ -24,14 +24,12 @@ const button = "min-h-11 border px-4 py-2 text-left";
 export function App() {
   const { map, isTaking } = useOpenMap();
   const { asked, newMap } = useAddress();
-  const openPhoto = useOpenPhoto();
-  const isOver = useCaughtPhotos(openPhoto);
+  if (!map) return asked ? null : <Start isTaking={isTaking} />;
   return (
     <>
-      {map ? <Opened key={map.id} map={map} newMap={newMap} openPhoto={openPhoto} /> : asked ? null : <Start openPhoto={openPhoto} isTaking={isTaking} />}
-      {map && isTaking && <p className="fixed left-6 top-2 z-20 bg-white">Opening your photo</p>}
+      <Opened key={map.id} map={map} newMap={newMap} />
+      {isTaking && <p className="fixed left-6 top-2 z-20 bg-white">Opening your photo</p>}
       <ProblemNote />
-      {isOver && <p className="pointer-events-none fixed inset-0 z-30 grid place-items-center bg-white/90 text-4xl">Drop it anywhere</p>}
     </>
   );
 }
@@ -43,21 +41,17 @@ const Says = ({ title, text }: Message) => (
   </>
 );
 
-const Samples = () => SAMPLES.map(({ id, name }) => <Link key={id} href={`/map?sample=${id}`} className={button}>{name}</Link>);
-
-function Start({ openPhoto, isTaking }: { openPhoto(photo: Blob): void; isTaking: boolean }) {
+function Start({ isTaking }: { isTaking: boolean }) {
   return (
     <main className="relative grid max-w-96 gap-4 bg-white p-6">
       <h1 className="text-3xl font-semibold"><Link href="/">Exit B</Link></h1>
-      {isTaking ? <p>Opening your photo</p> : <TakePhoto onPhoto={openPhoto} className={button}>Take a photo</TakePhoto>}
-      <p>{NOTICES.photo}</p>
+      {isTaking ? <p>Opening your photo</p> : <WaysIn />}
       <p>{NOTICES.practice}</p>
-      <Samples />
     </main>
   );
 }
 
-function Opened({ map, newMap, openPhoto }: { map: OpenMap; newMap(): void; openPhoto(photo: Blob): void }) {
+function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
   const session = useSession();
   const { now, parts, counts } = useArrived(map);
   const screen = useFloorScreen(map, session.built);
@@ -72,7 +66,7 @@ function Opened({ map, newMap, openPhoto }: { map: OpenMap; newMap(): void; open
         {reading.error ? (
           <>
             <Says {...readingProblem(reading.error)} />
-            {readingProblem(reading.error).help.map((help) => <Way key={help} out={help} openPhoto={openPhoto} />)}
+            {readingProblem(reading.error).help.map((help) => <Way key={help} out={help} />)}
             <button className={button} onClick={newMap}>New map</button>
           </>
         ) : stage === "floor" ? (
@@ -114,11 +108,11 @@ function Opened({ map, newMap, openPhoto }: { map: OpenMap; newMap(): void; open
   );
 }
 
-function Way({ out, openPhoto }: { out: Help; openPhoto(photo: Blob): void }) {
+function Way({ out }: { out: Help }) {
   const session = useSession();
   if (out === "again") return <button className={button} onClick={session.again}>Try again</button>;
-  if (out === "photo") return <TakePhoto onPhoto={openPhoto} className={button}>Take another photo</TakePhoto>;
-  return <Samples />;
+  if (out === "photo") return <TakePhoto className={button}>Take another photo</TakePhoto>;
+  return <Samples className={button} />;
 }
 
 function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map: OpenMap; screen: ReturnType<typeof useFloorScreen>; newMap(): void; reset(): void }) {

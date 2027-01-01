@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { catchPhotos } from "./catch";
+import { catchDrops, catchPaste } from "./catch";
 
 const PHOTO = new File(["a photo"], "map.jpg", { type: "image/jpeg" });
 const PDF = new File(["a plan"], "map.pdf", { type: "application/pdf" });
@@ -17,14 +17,15 @@ function send(type: string, { files = [], types = files.length ? ["Files"] : [],
   return { isOurs: event.defaultPrevented, effect: data.dropEffect };
 }
 
+const listeners = {
+  onPhoto: (photo: File) => void heard.push(photo),
+  onProblem: (problem: string) => void heard.push(problem),
+};
+
 beforeEach(() => {
   page = new EventTarget();
   heard = [];
-  stop = catchPhotos({
-    onOver: (isOver) => heard.push(isOver),
-    onPhoto: (photo) => heard.push(photo),
-    onProblem: (problem) => heard.push(problem),
-  }, page);
+  stop = catchDrops({ ...listeners, onOver: (isOver) => heard.push(isOver) }, page);
 });
 
 describe("dragging a photo over the page", () => {
@@ -67,10 +68,19 @@ describe("dragging a photo over the page", () => {
 });
 
 describe("pasting", () => {
+  test("does nothing where nobody asked for a photo", () => {
+    expect(send("paste", { files: [PHOTO] }).isOurs).toBe(false);
+    expect(heard).toEqual([]);
+  });
+
   test("takes a photo and leaves everything else alone", () => {
+    const stopPaste = catchPaste(listeners, page);
     expect(send("paste", { files: [PHOTO] }).isOurs).toBe(true);
     expect(send("paste", { types: ["text/plain"] }).isOurs).toBe(false);
-    expect(heard).toEqual([PHOTO]);
+    expect(send("paste", { files: [PDF] }).isOurs).toBe(true);
+    stopPaste();
+    send("paste", { files: [PHOTO] });
+    expect(heard).toEqual([PHOTO, "cant_open"]);
   });
 });
 

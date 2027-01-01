@@ -3,16 +3,15 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Floor } from "@/components/Floor";
-import { useOpenPhoto } from "@/components/MapSession";
-import { TakePhoto } from "@/components/TakePhoto";
-import { useCaughtPhotos } from "@/components/useCaughtPhotos";
+import { ProblemNote } from "@/components/ProblemNote";
+import { Samples } from "@/components/Samples";
+import { ChoosePhoto, TakePhoto } from "@/components/TakePhoto";
 import { useFirstFlip } from "@/components/useFirstFlip";
 import { type SampleFloor, useSampleFloor } from "@/components/useSampleFloor";
 import { findSample, SAMPLES } from "@/lib/samples";
 import { GREY } from "@/lib/scene/look";
 import { bigWords, leadsTo, NOTICES, noWayOut } from "@/lib/words";
 import { HowItWorks } from "./HowItWorks";
-import { ProblemNote } from "./ProblemNote";
 
 // Everything works here, and nothing has a look yet. That comes with the direction that gets picked.
 // A section either shows the floor behind it, and then it stays still, or it's solid and slides over it. So the floor never lags behind the page.
@@ -21,19 +20,23 @@ const button = "min-h-11 border px-4 py-2 text-left";
 const sheet = "relative -mt-[100vh] grid min-h-screen content-center gap-4 bg-white p-6";
 
 export function Home() {
-  const openPhoto = useOpenPhoto();
-  const isOver = useCaughtPhotos(openPhoto);
   const hotel = useSampleFloor("hotel");
   const [story, holdStory] = useState<Element | null>(null);
   const isInStory = useIsReached(story);
-  const take = <TakePhoto onPhoto={openPhoto} className={button}>Take a photo</TakePhoto>;
+  const take = (
+    <>
+      <TakePhoto className={button}>Take a photo</TakePhoto>
+      <ChoosePhoto className={button}>Choose a photo</ChoosePhoto>
+      <p className="not-pointer-coarse:hidden">{NOTICES.photo}</p>
+    </>
+  );
   const { photo } = findSample("hotel")!;
   const nothing = noWayOut({ isBlocked: false, noStairs: false });
   return (
     <>
       <header className="fixed inset-x-0 top-0 z-20 flex items-center justify-between bg-white px-6 py-2">
         <Link href="/" className="text-xl font-semibold">Exit B</Link>
-        {take}
+        <TakePhoto className={button}>Take a photo</TakePhoto>
       </header>
       <main>
         <Top hotel={hotel} isOn={!isInStory}>{take}</Top>
@@ -55,7 +58,8 @@ export function Home() {
         <section className="relative grid gap-4 bg-white p-6">
           <h2 className="text-3xl">Find the map in your hallway</h2>
           {take}
-          <Samples />
+          <p>No map nearby? Open one of these.</p>
+          <Samples className={button} />
         </section>
       </main>
       <footer className="relative grid gap-1 bg-white p-6">
@@ -66,7 +70,6 @@ export function Home() {
         <p>Built with Gemini</p>
       </footer>
       <ProblemNote />
-      {isOver && <p className="pointer-events-none fixed inset-0 z-30 grid place-items-center bg-white/90 text-4xl">Drop it anywhere</p>}
     </>
   );
 }
@@ -87,7 +90,8 @@ function Top({ hotel, isOn, children }: { hotel: SampleFloor | null; isOn: boole
           <p>And another one when it’s blocked.</p>
           {children}
           <p>{NOTICES.practice}</p>
-          <Samples />
+          <p>No map nearby? Open one of these.</p>
+          <Samples className={button} />
         </div>
         <div className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element -- The 3D floor needs exactly this file. */}
@@ -103,13 +107,6 @@ function Top({ hotel, isOn, children }: { hotel: SampleFloor | null; isOn: boole
     </section>
   );
 }
-
-const Samples = () => (
-  <>
-    <p>No map nearby? Open one of these.</p>
-    {SAMPLES.map(({ id, name }) => <Link key={id} href={`/map?sample=${id}`} className={button}>{name}</Link>)}
-  </>
-);
 
 /** Whether the page has been scrolled so far that an element is in view, or past it. */
 function useIsReached(element: Element | null): boolean {
