@@ -1,5 +1,5 @@
 import type { NodeKind, Point, Sign } from "../sign/schema";
-import { findRoute } from "../sign/route";
+import { findRoute, leadsOut } from "../sign/route";
 import { center } from "./center";
 import { crossing, opening, placeDoors, pointAt, spotAt, type Spot } from "./doors";
 import { boxAlong, distance, type Hallway } from "./geometry";
@@ -48,8 +48,10 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
     : placeDoors(spots, hallways, walls, halfWidth);
   const exits = sign.nodes
     .filter(({ kind }) => PLACES.has(kind))
-    .map(({ id, kind, label, needsStairs }): FloorExit => {
-      return { id, kind, ...exitDoor(places.get(id)!, hallways.find(({ from, to }) => from === id || to === id), walls, halfWidth), name: label, needsStairs };
+    .map((node): FloorExit => {
+      const { id, kind, label: name, needsStairs } = node;
+      const door = exitDoor(places.get(id)!, hallways.find(({ from, to }) => from === id || to === id), walls, halfWidth);
+      return { id, kind, ...door, name, needsStairs, isWayOut: leadsOut(sign, node) };
     });
 
   const { start, entry } = whereYouStand(sign, photo, straight.toFloor, seen, hallways, halfWidth);

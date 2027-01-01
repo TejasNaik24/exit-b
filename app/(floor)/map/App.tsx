@@ -111,7 +111,7 @@ function Opened({ map, newMap, openPhoto }: { map: OpenMap; newMap(): void; open
                 {parts.map(({ key, kind, points: [p, q] }) =>
                   kind === "hallway" ? <line key={key} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={GREY.found} strokeWidth={3} />
                   : kind === "map" || kind === "point" ? null
-                  : <circle key={key} cx={p.x} cy={p.y} r={kind === "door" ? 3.5 : 7} fill={kind === "you" ? GREY.you : kind === "door" ? GREY.found : GREY.wayOut} stroke="#fff" strokeWidth={2} />)}
+                  : <circle key={key} cx={p.x} cy={p.y} r={kind === "you" ? 8 : kind === "exit" ? 7 : 3.5} fill={kind === "you" ? GREY.you : kind === "exit" ? GREY.wayOut : GREY.found} stroke="#fff" strokeWidth={2} />)}
               </>
             )}
           </PhotoBox>

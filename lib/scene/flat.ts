@@ -88,7 +88,7 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
   const edges = edgesOf(floor, 0);
   const print = look.print > 0 ? printed(photo, size, light, floor.straight, look, Math.min(SHARPEST, 1 / lying[0])) : null;
   const swings = look.swing === null ? [] : floor.doors.map((door) => swingOf(door, floor.walls));
-  const doors = floor.exits.filter(({ kind }) => kind === "exit" || kind === "stairs").map((exit) => ({ exit, swing: swingOut(exit) }));
+  const doors = floor.exits.filter(({ isWayOut }) => isWayOut).map((exit) => ({ exit, swing: swingOut(exit) }));
   const shadow = look.wallHeight / Math.tan(look.sunHeight);
 
   return {
@@ -256,7 +256,7 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
       };
       if (moment.drawn > 0) {
         floor.doors.forEach(({ at }, i) => dot(slide(seen.doors[i], at), look.found, 3.5 * one, moment.drawn));
-        floor.exits.forEach(({ at }, i) => dot(slide(seen.exits[i], at), look.wayOut, 7 * one, moment.drawn));
+        floor.exits.forEach(({ at, isWayOut }, i) => dot(slide(seen.exits[i], at), isWayOut ? look.wayOut : look.found, (isWayOut ? 7 : 3.5) * one, moment.drawn));
       }
       if (moment.you > 0 && floor.start && seen.start) dot(slide(seen.start, floor.start), look.you, Math.max(0.9, LEAST.you * one), moment.you);
     },

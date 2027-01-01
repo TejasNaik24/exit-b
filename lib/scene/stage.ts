@@ -223,7 +223,7 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   const daylight: Daylight = keep(createDaylight(renderer, shared, walls, floor, region, look));
 
   const unit = keep(new BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0));
-  const doors = floor.exits.filter(({ kind }) => kind === "exit" || kind === "stairs").map((exit) => ({ exit, mesh: put(unit, material(shaders.box, { uColor: color(look.wayOut), uStripe: color(look.wayOut), uStripes: 0 })) }));
+  const doors = floor.exits.filter(({ isWayOut }) => isWayOut).map((exit) => ({ exit, mesh: put(unit, material(shaders.box, { uColor: color(look.wayOut), uStripe: color(look.wayOut), uStripes: 0 })) }));
 
   // Every door like on a plan. An exit only needs the quarter circle, its door already stands there.
   const line = (points: XY[], walked: number[]): Strip => ({ points, walked });
@@ -439,7 +439,7 @@ function wallGeometry({ walls, start, straight }: Floor) {
 function dotGeometry({ doors, exits, start, seen }: Floor, seenAt: (p: XY) => XY, look: Look) {
   const dots = [
     ...doors.map(({ at }, i) => ({ seen: seen.doors[i], at, tint: look.found, size: [0, 3.5], you: 0 })),
-    ...exits.map(({ at }, i) => ({ seen: seen.exits[i], at, tint: look.wayOut, size: [0, 7], you: 0 })),
+    ...exits.map(({ at, isWayOut }, i) => ({ seen: seen.exits[i], at, tint: isWayOut ? look.wayOut : look.found, size: [0, isWayOut ? 7 : 3.5], you: 0 })),
     ...(start && seen.start ? [{ seen: seen.start, at: start, tint: look.you, size: [0.9, 8], you: 1 }] : []),
   ];
   return instances(geometryOf({ position: [[-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3] }, [0, 2, 1, 1, 2, 3]), {

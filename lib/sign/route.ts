@@ -98,6 +98,11 @@ const degreesBetween = (from: XY, to: XY) => (Math.atan2(cross(from, to), dot(fr
 
 const joins = ({ a, b }: Hallway, p: string, q: string) => (a === p && b === q) || (a === q && b === p);
 
+/** An exit, or stairs that a printed route ends at. Other stairs may lead anywhere. */
+export function leadsOut({ printedRoutes }: Sign, { id, kind }: SignNode): boolean {
+  return kind === "exit" || (kind === "stairs" && printedRoutes.some(({ nodeIds }) => nodeIds[nodeIds.length - 1] === id));
+}
+
 export function findRoute(
   sign: Sign,
   size: { width: number; height: number },
@@ -216,11 +221,9 @@ export function findRoute(
     return node.kind !== "stairs" && (node.kind !== "exit" || needsNoStairs(node));
   };
 
-  const printedEnds = new Set(sign.printedRoutes.map(({ nodeIds }) => nodeIds[nodeIds.length - 1]));
   const isWayOut = (id: string): boolean => {
     const node = nodes.get(id)!;
-    if (noStairs) return node.kind === "refuge" || needsNoStairs(node);
-    return node.kind === "exit" || (node.kind === "stairs" && printedEnds.has(id));
+    return noStairs ? node.kind === "refuge" || needsNoStairs(node) : leadsOut(sign, node);
   };
 
   // Blocks. One that matches nothing is a mistake by the caller, and must not pass silently.

@@ -136,6 +136,24 @@ test("draws the way from you to the exit, and only as far as it goes", async () 
   expect(ends(0.5)).toEqual({ start: true, exit: false });
 });
 
+test("only ways out have the color of the way out, on the photo and on the floor", async () => {
+  // Sign 10 has four stairs that nobody is sent to. The hotel has an elevator.
+  for (const name of ["first/10", "second/01"]) {
+    const input = INPUTS.find((one) => one.name.startsWith(name))!;
+    const { floor, ways, wave } = planOf(input);
+    const { stage, drawn } = await open({ floor, size: input.size, wave });
+    for (const moment of [buildAt(0, { wave, ...ways.normal }), { ...buildAt(SHOT_MS, { wave, ...ways.normal }), ways: [] }]) {
+      const camera = stage.show(shotOf(moment))!;
+      const others = floor.exits.flatMap((exit, i) => (exit.isWayOut ? [] : [pixelOf(camera, moment.straight === 0 ? floor.seen.exits[i] : exit.at)]));
+      expect(others.length).toBeGreaterThan(0);
+      const green = colored(drawn, GREY.wayOut).flatMap(({ points }) => points);
+      expect(green.length).toBeGreaterThan(0);
+      for (const other of others) expect(green.some((p) => near(p, other, 12)), name).toBe(false);
+    }
+    pens = [];
+  }
+});
+
 test("an exit that is closed isn't the color of the way out anymore", async () => {
   const { stage, drawn } = await open();
   const end = buildAt(SHOT_MS, normal);

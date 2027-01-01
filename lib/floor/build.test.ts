@@ -156,6 +156,17 @@ describe("exits", () => {
   });
 });
 
+// One color means "way out" and nothing else. So the floor has to know what is one.
+test("other stairs, elevators and refuges aren't ways out, unless a printed route ends at the stairs", () => {
+  const waysOut = (name: string) => floorOf(name).floor.exits.filter(({ isWayOut }) => isWayOut).map(({ id }) => id);
+  expect(floorOf("first/10").floor.exits.map(({ id }) => id)).toEqual(["E1", "E2", "S1", "S2", "S3", "S4"]);
+  expect(waysOut("first/10")).toEqual(["E1", "E2"]);
+  expect(waysOut("second/01")).toEqual(["E1", "E2"]); // Not its elevator.
+  const { sign, size } = reading("first/10");
+  const printed = { ...sign, printedRoutes: [...sign.printedRoutes, { label: null, nodeIds: ["J2", "S1"] }] };
+  expect(buildFloor(printed, size, null).exits.filter(({ isWayOut }) => isWayOut).map(({ id }) => id)).toEqual(["E1", "E2", "S1"]);
+});
+
 test("an exit sits in the outer wall, even if Gemini saw it at the tip of the printed arrow", () => {
   const { sign, size } = reading("second/12");
   const straight = straighten(sign.mapCorners, size);

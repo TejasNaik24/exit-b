@@ -61,6 +61,8 @@ export type FloorExit = {
   width: number;
   name: string | null;
   needsStairs: boolean | null;
+  /** Only these get the color of the way out. The others are elevators, refuges, and stairs nobody is sent to. */
+  isWayOut: boolean;
 };
 
 /** `angle` is the direction of the wall the door is in, with the hallway on its right. */
