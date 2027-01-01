@@ -13,6 +13,8 @@ export type Sample = {
   name: string;
   photo: Image;
   thumb: Image;
+  /** This share of the photo, at its top, only shows a title that was cut in half when it was taken. */
+  cut: number;
   credit: {
     author: string;
     source: string;
@@ -32,6 +34,7 @@ export const SAMPLES: Sample[] = [
     id: "hotel",
     name: "Hotel, Japan",
     ...images("hotel", 1600, 900),
+    cut: 0.048,
     credit: {
       author: "David McKelvey",
       source: "https://commons.wikimedia.org/wiki/File:%E9%81%BF%E9%9B%A3%E7%B5%8C%E8%B7%AF_%283734667478%29.jpg",
@@ -43,6 +46,7 @@ export const SAMPLES: Sample[] = [
     id: "apartments",
     name: "Apartments, US",
     ...images("apartments", 1024, 688),
+    cut: 0.03,
     credit: {
       author: "Payton Chung",
       source: "https://www.flickr.com/photos/41813589@N00/54225498748",
@@ -54,6 +58,7 @@ export const SAMPLES: Sample[] = [
     id: "office",
     name: "Office, Sweden",
     ...images("office", 800, 416),
+    cut: 0,
     credit: {
       author: "Ryark.se",
       source: "https://commons.wikimedia.org/wiki/File:Swedish_Evacuation_Plan_by_Ryark.png",

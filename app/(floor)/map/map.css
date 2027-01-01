@@ -1,0 +1,92 @@
+/* The app. Everything is measured in the drawing's pixels: app/daylight.css. */
+
+.app { height: 100dvh; overflow: clip; }
+
+/* ---------------------------------------------------------------- the floor screen */
+
+.move { position: absolute; left: calc(72 * var(--p)); top: calc(94 * var(--p)); width: calc(400 * var(--p)); height: calc(680 * var(--p) + max(44px, 56 * var(--p))); display: flex; flex-direction: column; }
+.why { font-size: max(16px, 20 * var(--p)); line-height: calc(32 * var(--p)); font-weight: 500; white-space: nowrap; }
+.facing { font-size: max(16px, 20 * var(--p)); line-height: calc(32 * var(--p)); font-weight: 500; white-space: nowrap; }
+.facing[data-off] { visibility: hidden; } /* Only for the first step. The others don't move up. */
+.steps { display: contents; font-weight: 600; }
+.steps li { order: 2; }
+.steps [data-now] { order: 0; }
+.ahead, .doubts { order: 1; }
+.move > :is(.slab, .plate) { order: 3; margin-top: calc(22 * var(--p)); }
+.after { position: relative; font-style: normal; font-weight: 400; } /* In front of the patch on the words before it. */
+.steps button { position: relative; display: flex; align-items: center; white-space: nowrap; }
+.steps p { font-size: max(16px, 20 * var(--p)); line-height: 1.3; font-weight: 500; }
+.big { gap: 0.2em; min-height: calc(98 * var(--p)); font-size: calc(var(--size) * var(--p)); line-height: 1; word-spacing: -0.08em; }
+.big > span:not(.sr-only) { text-box: trim-both cap alphabetic; position: relative; isolation: isolate; }
+.big > span:not(.sr-only)::before { content: ""; position: absolute; z-index: -1; inset: -0.16em -0.14em; background: var(--shade); transform: skewX(-14deg) scaleX(0); transform-origin: 0 50%; transition: transform 180ms var(--shut); }
+.big[data-long] { white-space: normal; text-wrap: balance; }
+/* When the exit's light is out, its words are old. They lose their weight in the same moment, until the new ones are there. */
+:is(.steps[data-stale] .big > :is(span, .arrow), .go[data-stale]) { opacity: 0.35; transition: opacity 120ms linear 533ms; }
+.small { gap: 0.4em; min-height: max(44px, 44 * var(--p)); font-size: max(16px, 20 * var(--p)); }
+.small:is(:hover, [data-lit]) > span:not(.sr-only)::before, .big[data-lit] > span:not(.sr-only)::before { transform: skewX(-14deg) scaleX(1); transition: transform 320ms var(--settle); background: var(--shade); }
+/* Keys with the numbers of the steps. They hang beside the words, so all words start on one line. */
+.key { position: absolute; right: 100%; margin-right: calc(11 * var(--p)); width: calc(29 * var(--p)); height: calc(29 * var(--p)); display: grid; place-items: center; background: var(--shade); font-size: max(13px, 16 * var(--p)); line-height: 1; font-weight: 600; }
+.big .key { background: var(--ink); color: #fff; word-spacing: 0; }
+.arrow { flex: none; width: 0.883em; height: 0.883em; fill: currentColor; }
+.none h1 { margin-top: calc(14 * var(--p)); font-size: calc(72 * var(--p)); line-height: 1; font-weight: 600; word-spacing: -0.06em; }
+.none p { margin-top: calc(18 * var(--p)); font-size: calc(29 * var(--p)); line-height: 1.2; font-weight: 500; text-wrap: balance; }
+
+/* The building gets as big as this. Its signs may stand a little outside. */
+.stand { position: absolute; left: calc(488 * var(--p)); right: calc(24 * var(--p)); top: calc(92 * var(--p)); height: calc(664 * var(--p)); user-select: none; }
+.floor { position: absolute; inset: calc(-14 * var(--p)) calc(-20 * var(--p)) calc(-14 * var(--p)) calc(-24 * var(--p)); padding: calc(14 * var(--p)) calc(20 * var(--p)) calc(14 * var(--p)) calc(24 * var(--p)); font-weight: 600; outline-offset: -4px !important; }
+/* Without 3D, a line above it says so. */
+.stand[data-plan] { top: calc(126 * var(--p)); height: calc(630 * var(--p)); }
+/* People can turn and zoom the floor. It never gets under the words: it ends softly before them. */
+[data-cut="floor"] canvas {
+  mask-image: linear-gradient(90deg, transparent calc(458 * var(--p)), #000 calc(482 * var(--p))), linear-gradient(transparent calc(78 * var(--p)), #000 calc(92 * var(--p)), #000 calc(752 * var(--p)), transparent calc(768 * var(--p)));
+  mask-composite: intersect;
+}
+/* The large photo that Gemini reads hangs below the top row, and 3D takes over from exactly there. */
+[data-cut="photo"] canvas { mask-image: linear-gradient(transparent calc(104 * var(--p)), #000 0); }
+
+.shelf { position: absolute; left: calc(530 * var(--p)); right: calc(72 * var(--p)); top: calc(774 * var(--p)); display: grid; grid-template-columns: auto auto auto; justify-content: space-between; justify-items: start; white-space: nowrap; }
+.shelf .plate { min-width: max-content; }
+.shelf > * { --turn: var(--turn-low); }
+
+.bottom { position: absolute; left: calc(72 * var(--p)); right: calc(72 * var(--p)); bottom: calc(12 * var(--p)); display: flex; justify-content: space-between; align-items: flex-end; gap: 2em; }
+.bottom .fine { text-align: right; }
+
+/* What's only there sometimes: the way back to the usual view, and why there's no 3D. */
+.corner { position: absolute; right: calc(72 * var(--p)); top: calc(94 * var(--p)); display: grid; justify-items: end; gap: calc(12 * var(--p)); --turn: var(--turn-low); }
+
+/* ---------------------------------------------------------------- the start, and when something went wrong */
+
+.page[data-stage="start"] .ajar { --w: calc(132 * var(--p)); height: calc(286 * var(--p)); top: calc(150 * var(--p)); }
+.ways-in { position: absolute; left: calc(330 * var(--p)); right: calc(72 * var(--p)); top: calc(140 * var(--p)); }
+.ways-in h1 { margin-bottom: calc(20 * var(--p)); font-size: calc(72 * var(--p)); line-height: 1; font-weight: 600; word-spacing: -0.06em; }
+.ways-in .samples { margin-top: calc(86 * var(--p)); }
+.ways-in .sample .print { height: calc(128 * var(--p)); }
+.ways-in .taking + .plate { margin-top: calc(28 * var(--p)); }
+
+.trouble { position: absolute; left: calc(72 * var(--p)); top: calc(150 * var(--p)); width: calc(600 * var(--p)); }
+.trouble h1 { font-size: calc(58 * var(--p)); line-height: 1.02; font-weight: 600; word-spacing: -0.06em; text-wrap: balance; }
+.trouble > p { margin-top: calc(20 * var(--p)); font-size: calc(26 * var(--p)); line-height: 1.3; font-weight: 500; text-wrap: pretty; }
+.trouble .help { margin-top: calc(30 * var(--p)); }
+.trouble .samples { margin-top: calc(44 * var(--p)); }
+.rejected { position: absolute; right: calc(72 * var(--p)); top: calc(150 * var(--p)); width: calc(600 * var(--p)); height: calc(560 * var(--p)); display: flex; justify-content: flex-end; align-items: flex-start; }
+.rejected img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
+
+/* ---------------------------------------------------------------- while Gemini reads */
+/* The photo is cut at the top, like on the first screen. What's below it moves up by as much. */
+.three, .large, .news { --lost: calc(var(--cut, 0) * min(1040 / var(--ratio, 1), 585)); }
+
+.three { position: absolute; left: calc(72 * var(--p)); top: calc((536 - var(--lost)) * var(--p)); font-size: max(16px, 20 * var(--p)); font-weight: 600; line-height: calc(51 * var(--p)); color: var(--quiet); }
+.three [aria-current] { color: var(--ink); }
+.three span { line-height: 1.2; }
+.large { position: absolute; right: calc(72 * var(--p)); top: calc(104 * var(--p) - round(var(--lost) * var(--p), 1px)); width: calc(min(1040, 585 * var(--ratio)) * var(--p)); aspect-ratio: var(--ratio); }
+.fill { position: absolute; inset: 0; }
+.news { position: absolute; right: calc(72 * var(--p)); width: calc(max(760, min(1040, 585 * var(--ratio))) * var(--p)); top: calc((724 - var(--lost)) * var(--p)); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.4em 1em; font-size: calc(29 * var(--p)); line-height: 1.1; font-weight: 600; word-spacing: -0.06em; }
+.time { font-variant-numeric: tabular-nums; }
+.slow { flex-basis: 100%; font-size: max(16px, 20 * var(--p)); font-weight: 500; word-spacing: 0; }
+
+/* While Gemini reads: a large one on the wall. It's ajar, and it opens wide when the map is found. The light leaves to the right, so its leaf hangs on the left. */
+.ajar.doorway { --w: calc(104 * var(--p)); position: absolute; left: calc(72 * var(--p)); top: calc(164 * var(--p)); height: calc(224 * var(--p)); perspective: calc(900 * var(--p)); }
+.ajar i { transform-origin: 0 50%; transform: rotateY(-24deg); transition: transform 500ms var(--settle); }
+.ajar i::after { left: auto; right: 10%; }
+.ajar[data-open="wide"] i { transform: rotateY(-108deg); }
+.ajar[data-open="no"] i { transform: none; transition: transform 300ms var(--shut); }

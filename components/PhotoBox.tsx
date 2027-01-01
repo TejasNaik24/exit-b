@@ -55,8 +55,8 @@ export function PhotoBox({ src, size, alt, parts, lines, isShown, hold, classNam
       {box && (
         <div className="absolute" style={{ left: box.x, top: box.y, width: box.width, height: box.height, visibility: isShown ? "visible" : "hidden" }}>
           {/* eslint-disable-next-line @next/next/no-img-element -- It can be a photo that only this browser has. */}
-          <img ref={hold} src={src} alt={alt} draggable={false} className="block size-full" />
-          <svg aria-hidden className="absolute inset-0 size-full overflow-visible">
+          <img ref={hold} src={src} alt={alt} draggable={false} className="photo block size-full" />
+          <svg aria-hidden className="found absolute inset-0 size-full overflow-visible">
             {children({
               width: box.width, height: box.height, at,
               parts: parts.map((part) => ({ ...part, points: part.where.map(at) })),

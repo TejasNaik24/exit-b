@@ -97,6 +97,7 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
   return {
     straight,
     halfWidth,
+    hasRooms: Boolean(picture?.walls),
     outline: picture?.outline ? grow(picture.outline, PAST_BUILDING) : sheetAround(straight, [...walls.flatMap(({ a, b }) => [a, b]), ...[...doors, ...exits].map(({ at }) => at), ...(start ? [start] : [])]),
     hallways,
     walls: cutAll(walls, [

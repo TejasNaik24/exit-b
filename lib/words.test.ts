@@ -4,7 +4,7 @@ import type { ReadErrorCode } from "./reading/events";
 import type { Problem } from "./reading/session";
 import { INPUTS } from "./floor/testing";
 import { ALL, SAVED } from "./sign/fixtures/readings";
-import { backAt, bigWords, blockWords, clock, countWords, doingWords, floorName, leadsTo, leadWords, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, unsureWords, whereAreYou } from "./words";
+import { backAt, besidesDoors, bigWords, blockWords, clock, countWords, doingWords, floorName, leadsTo, leadWords, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, unsureWords, whereAreYou } from "./words";
 
 const CODES: ReadErrorCode[] = ["daily_limit", "busy", "region", "too_slow", "no_connection", "not_a_map", "unusable", "photo_too_big", "bad_photo", "server"];
 const PROBLEMS: Problem[] = ["heic", "cant_open", "too_small", "only_a_link", "still_reading"];
@@ -129,8 +129,8 @@ test("above the photo it says what really happens right now", () => {
   const live = { by: "live", step: "thinking", heading: null } as const;
   expect(doingWords({ ...live, step: "sending" })).toBe("Sending the photo"); // Nobody is looking at it yet.
   expect(doingWords(live)).toBe("Gemini is looking at the map");
-  expect(doingWords({ ...live, heading: "Counting the doors" })).toBe("Counting the doors");
-  expect(doingWords({ ...live, step: "finding", heading: "Counting the doors" })).toBe("Counting the doors");
+  expect(doingWords({ ...live, heading: "Counting the doors" })).toBe("Gemini: Counting the doors");
+  expect(doingWords({ ...live, step: "finding", heading: "Counting the doors" })).toBe("Gemini: Counting the doors");
   for (const by of ["saved", "known"] as const) expect(doingWords({ by, step: "finding", heading: null })).toBe("Gemini read this map earlier"); // Now it isn't even asked.
 });
 
@@ -155,4 +155,11 @@ test("a floor is called by its name, and a bare number gets the word", () => {
 
 test("time so far", () => {
   expect([0, 999, 21_000, 65_400, 600_000].map(clock)).toEqual(["0:00", "0:00", "0:21", "1:05", "10:00"]);
+});
+
+test("the doors are a picture, and everything else a step says stays there as words", () => {
+  expect(besidesDoors("Take the hallway next to this one. Pass 5 doors on your left and 2 doors on your right.")).toBe("Take the hallway next to this one.");
+  expect(besidesDoors("Pass 6 doors on your left.")).toBe("");
+  expect(besidesDoors("Take the stairs.")).toBe("Take the stairs.");
+  expect(besidesDoors("")).toBe("");
 });

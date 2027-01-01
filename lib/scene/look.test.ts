@@ -39,3 +39,13 @@ test("the arrows on the line stand out from a green that white words can lie on"
     expect(light(line.map((value) => value + (255 - value) * ARROW)) / light(line)).toBeGreaterThan(3);
   }
 });
+
+test("a map without printed rooms keeps more of its print, or its floor would be empty", () => {
+  const look = { ...GREY, print: 0, printAlone: 0.5 };
+  expect(fitLook(look, 2).print).toBe(0);
+  expect(fitLook(look, 2, false).print).toBe(0.5);
+  expect(fitLook({ ...GREY, print: 0.3 }, 2, false).print).toBe(0.3);
+  // No walls keep the light of the door off the paper, and it would be all white.
+  expect(fitLook({ ...look, doorLightReach: 240 }, 2, false).doorLightReach).toBe(40);
+  expect(fitLook({ ...look, doorLightReach: 240 }, 2).doorLightReach).toBe(240);
+});

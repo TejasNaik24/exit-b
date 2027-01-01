@@ -1,0 +1,381 @@
+/* Daylight. Light comes in through the way out, and everything else is in the shade. lib/daylight/beam.ts works out where it falls. */
+
+@font-face {
+  font-family: "Atkinson Fallback";
+  src: local("Arial");
+  size-adjust: 99.21%;
+  ascent-override: 99.19%;
+  descent-override: 31.85%;
+  line-gap-override: 0%;
+}
+
+/* A shape of light: two door posts, where their edges run, how far away it's half as bright, and the sill it comes over. */
+@property --lx { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --ly { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --la { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --rx { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --ry { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --ra { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --half { syntax: "<length>"; inherits: false; initial-value: 1000px; }
+@property --sx { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sy { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --sa { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@property --open { syntax: "<number>"; inherits: false; initial-value: 0; }
+/* Where shadows fall: under the button, along the bottom, and up on the wall. Where the light runs to in the building. And how strong it is. */
+@property --turn { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --turn-low { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --turn-high { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --flow { syntax: "<angle>"; inherits: true; initial-value: 0deg; }
+@property --sun { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --off { syntax: "<number>"; inherits: false; initial-value: 1; }
+/* The shade is a little lighter on the side where the light comes in. */
+@property --close { syntax: "<color>"; inherits: false; initial-value: #a9b5bd; }
+@property --away { syntax: "<color>"; inherits: false; initial-value: #9cabb4; }
+
+/* One pixel of the drawing, which is 1440 x 900. In a low window, words and buttons stop getting smaller, so the rest leaves room for them. lib/daylight/beam.ts has the same numbers. */
+body { --p: min(100vw / 1440, 100vh / 900, (100vh - 62px) / 830, (100vh - 106px) / 774); }
+
+:root {
+  --shade: #a9b5bd;
+  --ink: #12181c;
+  --quiet: #262f36;
+  --closed: var(--quiet);
+  --way-out: #00632f;
+  --you: #0b57d0;
+  --blocked: #a01016;
+  --settle: cubic-bezier(0.16, 0.84, 0.3, 1);
+  --shut: cubic-bezier(0.55, 0, 0.9, 0.5);
+  --swing: cubic-bezier(0.45, 0, 0.2, 1);
+  --floor: cubic-bezier(0.3333, 0, 0.6667, 1); /* Exactly how things move on the floor: t * t * (3 - 2 * t). */
+}
+body {
+  font-family: var(--font-atkinson);
+  color: var(--ink);
+  font-size: max(14px, 16 * var(--p));
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------- the wall and its light */
+
+.wall { position: absolute; inset: 0; z-index: -3; background: #fff; }
+.shade { --close: #a9b5bd; --away: #9cabb4; position: absolute; inset: 0; z-index: -1; background: linear-gradient(calc(var(--flow) + 90deg), var(--close), var(--away)); mix-blend-mode: multiply; pointer-events: none; transition: --close 400ms, --away 400ms; }
+[data-dark] .shade { --close: #a3b0b9; --away: #a3b0b9; }
+
+.beam {
+  --mx: calc(var(--lx) + (var(--rx) - var(--lx)) * var(--open));
+  --my: calc(var(--ly) + (var(--ry) - var(--ly)) * var(--open));
+  --ma: calc(var(--la) + (var(--ra) - var(--la)) * var(--open));
+  --soft: 1.6deg;
+  /* The door is the brightest place, and it gets darker slowly, so the edge of the light is clear as far as the words go. */
+  --fall: radial-gradient(circle calc(2.5 * var(--half)) at calc((var(--lx) + var(--rx)) / 2) calc((var(--ly) + var(--ry)) / 2),
+    #000, rgb(0 0 0 / 0.985) 10%, rgb(0 0 0 / 0.94) 20%, rgb(0 0 0 / 0.88) 30%, rgb(0 0 0 / 0.8) 40%, rgb(0 0 0 / 0.72) 50%, rgb(0 0 0 / 0.64) 60%, rgb(0 0 0 / 0.5) 80%, rgb(0 0 0 / 0.4));
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: min(1, var(--open) * 10);
+  /* Each layer lets through the light that one thing leaves over. The edges follow the post: 0 at the post, wider with every pixel. */
+  mask-image:
+    conic-gradient(from calc(var(--la) + 90deg) at var(--lx) var(--ly),
+      rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.684) calc(0.25 * var(--soft)), rgb(0 0 0 / 0.844) calc(0.5 * var(--soft)), rgb(0 0 0 / 0.957) calc(0.75 * var(--soft)), #000 var(--soft),
+      #000 178deg, transparent 182deg,
+      transparent calc(360deg - var(--soft)), rgb(0 0 0 / 0.043) calc(360deg - 0.75 * var(--soft)), rgb(0 0 0 / 0.156) calc(360deg - 0.5 * var(--soft)), rgb(0 0 0 / 0.316) calc(360deg - 0.25 * var(--soft)), rgb(0 0 0 / 0.5)),
+    conic-gradient(from calc(var(--ma) + 90deg) at var(--mx) var(--my),
+      rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.316) calc(0.25 * var(--soft)), rgb(0 0 0 / 0.156) calc(0.5 * var(--soft)), rgb(0 0 0 / 0.043) calc(0.75 * var(--soft)), transparent var(--soft),
+      transparent 178deg, #000 182deg,
+      #000 calc(360deg - var(--soft)), rgb(0 0 0 / 0.957) calc(360deg - 0.75 * var(--soft)), rgb(0 0 0 / 0.844) calc(360deg - 0.5 * var(--soft)), rgb(0 0 0 / 0.684) calc(360deg - 0.25 * var(--soft)), rgb(0 0 0 / 0.5)),
+    var(--fall), var(--from, linear-gradient(#000, #000));
+  mask-composite: intersect;
+  transition: --open 260ms var(--floor) 253ms;
+}
+.beam[data-open] { --open: 1; }
+.beam[data-open]:not([data-lamp="strip"]) { transition: --open 900ms var(--settle); }
+@starting-style { .beam[data-before][data-open] { --open: 0; } }
+/* One exit closes, and for a breath there's no light at all. Then the other one opens from a slit, together with its line. The light in the building does the same at the same time: lib/motion/flip.ts. */
+.beam[data-lamp="a"][data-now="b"] { transition: --open 260ms var(--floor) 533ms; }
+.beam[data-lamp="b"][data-before="a"][data-open] { transition: --open 737ms var(--floor) 793ms; }
+.beam[data-lamp="a"][data-before="b"][data-open] { transition: --open 750ms var(--floor) 570ms; }
+.beam[data-lamp="strip"] { transition: opacity 260ms linear; }
+/* The place where light comes out. It falls on the building there, and on the shadow at its foot. It begins at the sill.
+   Light makes things brighter and never covers them: here everything gets 1.6 times as bright, and red a little more, so what's gray in the cool shade is white in the light.
+   The line, "You" and the barrier stay what they are. */
+.spill { position: absolute; inset: 0; mix-blend-mode: color-dodge; pointer-events: none; }
+/* When the map lies flat as a photo, or someone turns the floor and its line can get into this light. */
+.spill { transition: opacity 200ms linear; }
+.spill[data-gone] { opacity: 0; }
+.spill .beam { background: #6c6460; --fall: radial-gradient(circle calc(170 * var(--p)) at calc((var(--lx) + var(--rx)) / 2) calc((var(--ly) + var(--ry)) / 2), rgb(0 0 0 / 0.95), rgb(0 0 0 / 0.9) 25%, rgb(0 0 0 / 0.6) 50%, rgb(0 0 0 / 0.2) 78%, transparent); --from: conic-gradient(from calc(var(--sa) + 90deg) at var(--sx) var(--sy), #000 180deg, transparent 0); }
+
+/* The photo while Gemini reads it: clearly darker than the wall, so you see where the light is. */
+.dim { position: absolute; background: #8f9ca5; opacity: 0; }
+.dim[data-on] { opacity: 1; transition: opacity 300ms linear; }
+
+/* The light on it opens and grows, and goes out at once: by then the 3D picture lies on top, and it starts to shrink. */
+.around { position: absolute; inset: 0; filter: blur(calc(5 * var(--p))); }
+.spot { position: absolute; inset: 0; background: #fff; clip-path: var(--slit); }
+.spot[data-open] { clip-path: var(--shape); transition: clip-path 500ms var(--settle); }
+
+/* Every shadow on the page falls away from the exit, and all of them swing around together. */
+.page { position: relative; transition-property: --sun, --turn, --turn-low, --turn-high, --flow; transition-duration: 500ms, 1320ms, 1320ms, 1320ms, 1320ms; transition-timing-function: var(--swing); }
+.page[data-way="b"] { transition-duration: 500ms, 1250ms, 1250ms, 1250ms, 1250ms; transition-delay: 0ms, 280ms, 280ms, 280ms, 280ms; }
+.page:is([data-stage="reading"], [data-turned]) { transition: none; }
+.page[data-dark] { --sun: 0; }
+
+/* ---------------------------------------------------------------- small things */
+
+:is(:focus-visible, label:has(:focus-visible)) { outline: 3px solid var(--ink); outline-offset: 4px; }
+:is(button, summary) { text-align: left; cursor: pointer; }
+button[aria-pressed="true"] { cursor: default; } /* It's on already. */
+[lang="ja"] { font-family: "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic", "Meiryo", sans-serif; font-size: 0.92em; }
+
+/* A piece of light with slanted edges. It opens from a slit. */
+.patch { position: relative; display: inline-block; font-weight: 600; isolation: isolate; }
+.patch::before { content: ""; position: absolute; z-index: -1; inset: -0.16em -0.3em -0.16em -0.2em; background: #fff; transform: skewX(-14deg); transform-origin: 0 50%; }
+:is(.logo, .why) .patch { margin-left: 0.07em; }
+.why .patch::before { right: -0.44em; } /* The period lies on it too. */
+.end-of { position: relative; } /* In front of the patch. */
+/* Where the words stand in the light themselves, the patch is the shade that's left over. */
+.page:is([data-way="a"], [data-way="b"]):not([data-dark]) :is(.logo, .why) .patch::before { background: var(--shade); }
+/* Between the two lights, these words stand in the shade for a moment. So for that long, their patch is light. */
+.page[data-way="b"][data-before="a"] :is(.logo, .why) .patch::before { animation: between-b 900ms linear 560ms; }
+.page[data-way="a"][data-before="b"] :is(.logo, .why) .patch::before { animation: between-a 900ms linear 280ms; }
+@keyframes between-b { 20%, 80% { background: #fff; } }
+@keyframes between-a { 20%, 80% { background: #fff; } }
+
+.logo { font-size: calc(29 * var(--p)); line-height: 1; font-weight: 600; word-spacing: 0.02em; color: var(--ink); }
+
+/* What you can press is a plate a little off the wall. Its shadow is as dark as the shade, and softer the further it falls. Only the main one is black. */
+.slab, .plate, .switch {
+  --off: 1;
+  --x: calc(cos(var(--turn)) * var(--off) * var(--sun) * var(--p));
+  --y: calc(sin(var(--turn)) * var(--off) * var(--sun) * var(--p));
+  height: calc(56 * var(--p));
+  min-height: 44px;
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow:
+    0 0 1px rgb(20 40 55 / 0.3),
+    calc(3 * var(--x)) calc(3 * var(--y)) 1px rgb(20 40 55 / 0.09), calc(7 * var(--x)) calc(7 * var(--y)) 2px rgb(20 40 55 / 0.08),
+    calc(12 * var(--x)) calc(12 * var(--y)) 4px rgb(20 40 55 / 0.07), calc(18 * var(--x)) calc(18 * var(--y)) 7px rgb(20 40 55 / 0.06),
+    calc(25 * var(--x)) calc(25 * var(--y)) 11px rgb(20 40 55 / 0.05), calc(33 * var(--x)) calc(33 * var(--y)) 16px rgb(20 40 55 / 0.05);
+  transition: --off 200ms var(--settle);
+}
+.slab, .plate { display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; white-space: nowrap; }
+.slab:hover, .plate:hover { --off: 1.7; }
+.slab:active, .plate:is(:active, [data-down]) { --off: 0; transform: translateY(1px); }
+.slab { background: var(--ink); color: #fff; }
+.plate { padding: 0 calc(20 * var(--p)); background: #fff; }
+.slab, .move .plate { flex: none; width: calc(282 * var(--p)); font-size: max(16px, 20 * var(--p)); }
+.move .plate { --off: 0.5; padding: 0; }
+.move .plate:hover { --off: 1; }
+.move .plate:active { --off: 0; }
+
+/* A doorway with its sign above it. It stands upright and faces you, like the signs. Its leaf hangs on the far side, so the light gets out on the near one. */
+.way { position: relative; display: grid; justify-items: center; }
+.doorway { --w: calc(44 * var(--p)); position: relative; width: var(--w); height: calc(78 * var(--p)); background: linear-gradient(#fff, #fff) no-repeat center bottom / calc(100% - 10 * var(--p)) calc(100% - 5 * var(--p)) #26323a; perspective: calc(260 * var(--p)); }
+.doorway i, .small-door i { position: absolute; transform-origin: 100% 50%; background: linear-gradient(90deg, #4d5d68, #5d6f7b); transition: transform 260ms var(--floor) 253ms; }
+.doorway i { inset: calc(5 * var(--p)) calc(5 * var(--p)) 0; }
+.doorway i::after, .small-door i::after { content: ""; position: absolute; left: 12%; top: 50%; width: 9%; min-width: 2px; aspect-ratio: 1; background: #fff; }
+[data-shape="long"] .doorway { --w: calc(36 * var(--p)); height: calc(62 * var(--p)); }
+/* It moves exactly like its light. */
+.page[data-way="a"]:not([data-dark]) [data-door="A"] .doorway i,
+.page[data-way="b"]:not([data-dark]) [data-door="B"] .doorway i { transform: rotateY(112deg); }
+.page[data-way$="b"] [data-door="A"] .doorway i { transition: transform 260ms var(--floor) 533ms; }
+.page[data-way$="b"][data-before$="a"] [data-door="B"] .doorway i { transition: transform 620ms var(--settle) 700ms; } /* The door goes first, then its light. */
+.page[data-way="a"][data-before="b"] [data-door="A"] .doorway i { transition: transform 620ms var(--settle) 480ms; }
+
+/* Two exits can be next to each other. The one you take stands in front. */
+.page[data-way="a"] [data-sign]:has([data-door="A"]), .page[data-way="b"] [data-sign]:has([data-door="B"]) { z-index: 1; }
+
+/* The two exits, and a small door for each. The one you take stands open, dark on white. */
+.ways { display: flex; gap: calc(10 * var(--p)); }
+.ways button, .switch { display: flex; cursor: pointer; align-items: center; gap: calc(14 * var(--p)); text-align: left; }
+.ways button {
+  --off: 0.6; --x: calc(cos(var(--turn)) * var(--off) * var(--sun) * var(--p)); --y: calc(sin(var(--turn)) * var(--off) * var(--sun) * var(--p));
+  min-width: calc(136 * var(--p)); height: calc(56 * var(--p)); min-height: 44px; padding: 0 calc(16 * var(--p)); background: #fff; line-height: 1.2;
+  box-shadow: 0 0 1px rgb(20 40 55 / 0.3), calc(5 * var(--x)) calc(5 * var(--y)) 2px rgb(20 40 55 / 0.2), calc(16 * var(--x)) calc(16 * var(--y)) 7px rgb(20 40 55 / 0.18), calc(30 * var(--x)) calc(30 * var(--y)) 14px rgb(20 40 55 / 0.14);
+  transition: --off 200ms var(--settle), background-color 200ms linear, color 200ms linear;
+}
+.ways button:enabled:not([aria-pressed="true"]):hover { --off: 1.1; }
+.ways button:enabled:active { --off: 0; }
+.ways [aria-pressed="true"] { --off: 0; background: var(--ink); color: #fff; }
+.ways :disabled { cursor: default; background: none; box-shadow: none; }
+.ways b, .switch { font-size: max(16px, 18 * var(--p)); font-weight: 600; }
+.ways small, .switch small { display: block; font-size: max(13px, 13 * var(--p)); font-weight: 400; }
+.small-door { position: relative; flex: none; width: calc(20 * var(--p)); height: calc(34 * var(--p)); background: #fff; outline: calc(3 * var(--p)) solid #5d6f7b; perspective: calc(90 * var(--p)); }
+.small-door i { inset: 0; transition: transform 300ms var(--swing); }
+.ways [aria-pressed="true"] .small-door i { transform: rotateY(70deg); }
+
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+/* The rocker of a light switch: one half is pressed in and dark, the other stands out. */
+.switch { padding: 0 calc(20 * var(--p)) 0 calc(14 * var(--p)); line-height: 1.2; }
+.rocker { flex: none; position: relative; width: calc(24 * var(--p)); height: calc(40 * var(--p)); background: #26323a; padding: calc(3 * var(--p)); }
+.rocker i { display: block; height: 100%; background: linear-gradient(#55656f 50%, #fff 0); transition: transform 120ms var(--settle); }
+.switch:has(:checked) .rocker i { transform: scaleY(-1); }
+/* On is dark, like the exit you take. */
+.switch { position: relative; transition: --off 200ms var(--settle), background-color 200ms linear, color 200ms linear; }
+.switch:has(:checked) { background: var(--ink); color: #fff; }
+.switch:has(:checked) .rocker { background: #5d6f7b; }
+
+/* A print of a photo. It hangs close to the wall, so its shadow is short. */
+.print {
+  --x: calc(cos(var(--turn)) * var(--p));
+  --y: calc(sin(var(--turn)) * var(--p));
+  position: relative;
+  display: block;
+  overflow: hidden;
+  box-shadow:
+    calc(2 * var(--x)) calc(2 * var(--y)) 1px rgb(20 40 55 / 0.16), calc(5 * var(--x)) calc(5 * var(--y)) 3px rgb(20 40 55 / 0.14),
+    calc(10 * var(--x)) calc(10 * var(--y)) 7px rgb(20 40 55 / 0.12), calc(16 * var(--x)) calc(16 * var(--y)) 13px rgb(20 40 55 / 0.1);
+}
+.print img { position: absolute; left: 0; bottom: 0; width: 100%; max-width: none; height: calc(100% / (1 - var(--cut, 0))); }
+.photo {
+  --x: calc(cos(var(--turn)) * var(--p));
+  --y: calc(sin(var(--turn)) * var(--p));
+  position: relative;
+  z-index: -2;
+  box-shadow: calc(5 * var(--x)) calc(5 * var(--y)) 3px rgb(20 40 55 / 0.14), calc(16 * var(--x)) calc(16 * var(--y)) 13px rgb(20 40 55 / 0.1);
+}
+
+.quiet { min-height: 44px; padding: 0 calc(12 * var(--p)); margin: 0 calc(-12 * var(--p)); color: var(--ink); font-weight: 600; }
+.quiet span { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.28em; }
+.quiet span, .small span, .three span, .sample .words { position: relative; display: inline-block; isolation: isolate; }
+.quiet span::before, .small span::before, .three span::before, .sample .words::before { content: ""; position: absolute; z-index: -1; inset: -0.3em -0.6em; background: #fff; transform: skewX(-14deg) scaleX(0); transform-origin: 0 50%; transition: transform 180ms var(--shut); }
+:is(.quiet, .sample):hover span::before, .quiet[aria-expanded="true"] span::before, .three [aria-current] span::before { transform: skewX(-14deg); transition: transform 320ms var(--settle); }
+
+/* It opens something right here. New map and Read it live take you somewhere else. */
+.opener { display: flex; align-items: center; gap: 0.5em; min-height: 44px; color: var(--ink); }
+.opener svg { width: 0.75em; fill: none; stroke: currentColor; stroke-width: 2; transition: transform 200ms var(--settle); }
+.opener[aria-expanded="true"] svg { transform: scaleY(-1); }
+.opener:hover span { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.28em; }
+
+.header { position: absolute; left: calc(72 * var(--p)); right: calc(72 * var(--p)); top: calc(26 * var(--p)); height: calc(52 * var(--p)); display: flex; align-items: center; gap: calc(28 * var(--p)); color: var(--quiet); }
+.header > :first-child { margin-right: auto; }
+.header .plate { --turn: var(--turn-high); --off: 0.5; height: calc(46 * var(--p)); min-height: 44px; }
+.header .plate:hover { --off: 1; }
+.header .plate:active { --off: 0; }
+.name { display: flex; align-items: center; gap: calc(28 * var(--p)); }
+.place { display: flex; gap: 1em; }
+
+.practice { font-size: max(16px, 16 * var(--p)); line-height: 1.4; }
+.fine { font-size: max(13px, 13 * var(--p)); line-height: 1.5; color: var(--quiet); }
+.links a { display: inline-block; padding: 17px 0 10px; margin: -17px 0 -10px; white-space: nowrap; text-decoration: underline; text-underline-offset: 0.2em; }
+.links a:hover { color: var(--ink); text-decoration-thickness: 2px; }
+/* Pressed words give way a little, and a pressed photo goes back to the wall. */
+:is(.quiet, .small, .opener):active span, .sample:active .words { translate: 0 1px; }
+
+/* ---------------------------------------------------------------- getting a map in */
+
+.samples { font-weight: 600; white-space: nowrap; }
+.samples h2 { margin-bottom: calc(12 * var(--p)); font-size: max(16px, 20 * var(--p)); line-height: 1.3; font-weight: 500; }
+.sample { display: inline-block; margin-right: calc(22 * var(--p)); vertical-align: top; }
+.sample .print { height: calc(74 * var(--p)); aspect-ratio: calc(var(--ratio) / (1 - var(--cut))); transition: transform 200ms var(--settle); }
+.sample:hover .print { transform: translateY(calc(-4 * var(--p))); }
+.sample:active .print { transform: none; }
+.sample .words { min-height: 30px; margin-top: calc(10 * var(--p)); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.28em; }
+
+.both { display: flex; gap: calc(72 * var(--p)); }
+.with-photo { flex: 1; display: grid; align-content: start; justify-items: start; gap: calc(22 * var(--p)); }
+.with-photo > p:first-child { font-size: calc(29 * var(--p)); line-height: 1.25; font-weight: 500; }
+.notice-photo { max-width: 34em; line-height: 1.4; }
+.with-phone { flex: none; width: calc(300 * var(--p)); }
+.with-phone h2 { margin-bottom: calc(10 * var(--p)); font-size: max(16px, 20 * var(--p)); line-height: 1.3; font-weight: 600; }
+.with-phone p { line-height: 1.4; }
+.code { width: max(132px, 168 * var(--p)); aspect-ratio: 1; margin: 0 0 calc(10 * var(--p)) calc(-14 * var(--p)); background: #fff; }
+.help { display: flex; flex-wrap: wrap; gap: calc(16 * var(--p)); }
+.help .plate { font-size: max(16px, 20 * var(--p)); }
+.taking { font-size: calc(72 * var(--p)); line-height: 1; font-weight: 600; word-spacing: -0.06em; }
+
+/* What's wrong stands on a dark plate, so it's found at once. Red is only for what blocks the way. */
+.problem { padding: calc(14 * var(--p)) calc(20 * var(--p)); background: var(--ink); color: #fff; line-height: 1.4; }
+
+/* A sheet that lies over everything. The shade around it is darker. */
+.sheet { margin: auto; width: min(calc(1000 * var(--p)), 100vw - 32px); max-width: none; max-height: calc(100dvh - 32px); overflow: auto; background: #fff; color: var(--ink); --turn: 60deg; --turn-low: 60deg; }
+.sheet::backdrop { background: rgb(38 50 58 / 0.6); }
+.inside { display: grid; gap: calc(26 * var(--p)); padding: calc(36 * var(--p)) calc(48 * var(--p)) calc(40 * var(--p)); }
+.title { display: flex; align-items: center; justify-content: space-between; }
+.title h1 { font-size: calc(48 * var(--p)); line-height: 1; font-weight: 600; word-spacing: -0.06em; }
+.sheet .samples { margin-top: calc(32 * var(--p)); }
+
+/* Over the page, and in front of it: what went wrong, or what's going on. */
+.notice { position: fixed; z-index: 20; left: 50%; bottom: calc(144 * var(--p)); transform: translateX(-50%); display: flex; align-items: center; gap: calc(28 * var(--p)); padding: calc(18 * var(--p)) calc(28 * var(--p)); background: var(--ink); color: #fff; box-shadow: 0 calc(10 * var(--p)) calc(30 * var(--p)) rgb(20 40 55 / 0.35); }
+.notice .problem { padding: 0; }
+.notice .taking { font-size: max(16px, 20 * var(--p)); }
+.notice .quiet { margin: 0; color: #fff; }
+.notice .quiet span::before { background: #4d5d68; }
+.notice :focus-visible { outline-color: #fff; }
+
+/* While a photo is dragged over the page. */
+.all-light { position: fixed; inset: 0; z-index: 30; display: grid; place-content: center; justify-items: center; gap: calc(20 * var(--p)); padding: 24px; background: rgb(255 255 255 / 0.94); text-align: center; pointer-events: none; animation: appear 160ms linear; }
+.all-light p:last-child { max-width: 34em; }
+
+/* ---------------------------------------------------------------- the view down the hallway */
+
+/* What you'll see. It has no edge: it's the shade in the picture that ends, and the light of the page goes on. Under it, what's on your left and on your right. */
+.ahead { flex: 1; min-height: 0; margin: calc(6 * var(--p)) 0 calc(16 * var(--p)); display: flex; flex-direction: column; gap: calc(8 * var(--p)); }
+.view { position: relative; flex: 1; min-height: 0; margin: 0 calc(-28 * var(--p)) 0 calc(-44 * var(--p)); }
+.counts { display: flex; width: calc(372 * var(--p)); line-height: 1.25; }
+.counts p { display: flex; align-items: flex-end; gap: calc(10 * var(--p)); }
+.counts [data-side="right"] { margin-left: auto; }
+.counts b { font-size: calc(72 * var(--p)); line-height: 1; font-weight: 600; text-box: trim-both cap alphabetic; }
+.counts span { text-box: trim-both cap alphabetic; }
+.no-doors { font-size: max(16px, 20 * var(--p)); line-height: 1.3; }
+.hallway {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  mix-blend-mode: multiply;
+  mask-image: linear-gradient(90deg, transparent 1%, #000 14%, #000 86%, transparent 99%), linear-gradient(transparent 0%, #000 12%, #000 74%, transparent 98%);
+  mask-composite: intersect;
+}
+.hallway[data-dark] .open { fill: #cdd6db; }
+.end { fill: #74838e; }
+.end.corner { fill: #97a5af; }
+.open, .lit { fill: #fff; }
+.foot { fill: rgb(70 90 105 / 0.28); }
+.frame { fill: none; stroke: #fff; stroke-width: 1.5; }
+.line { fill: var(--way-out); }
+.doubts { flex: 1; margin-bottom: calc(12 * var(--p)); min-height: 0; display: grid; align-content: start; gap: calc(12 * var(--p)); padding-top: calc(12 * var(--p)); font-size: max(14px, 16 * var(--p)); line-height: 1.4; }
+
+/* When you take another way, this is the first place that shows it: right above the button. */
+.hallway .line { clip-path: inset(0); animation: run 420ms var(--settle); }
+.hallway[data-left] .line { clip-path: inset(100% 0 0 0); transition: clip-path 460ms var(--floor); }
+.hallway[data-closed] .line { transition-delay: 280ms; }
+.hallway .lit { animation: appear 400ms linear; }
+.hallway[data-left] .lit { opacity: 0; transition: opacity 260ms var(--floor) 253ms; }
+.hallway[data-closed] .lit { transition-delay: 533ms; }
+.hallway[data-closed] .open { fill: var(--closed); transition: fill 260ms linear 533ms; }
+.barrier { animation: drop 260ms var(--settle); }
+@keyframes appear { from { opacity: 0; } }
+@keyframes run { from { clip-path: inset(100% 0 0 0); } }
+@keyframes drop { from { transform: scaleY(0); } }
+
+/* ---------------------------------------------------------------- what Gemini finds, on the photo */
+
+.photo, .found { clip-path: inset(calc(100% * var(--cut, 0)) -60px -60px); }
+.traced line { stroke: #fff; stroke-width: 2; stroke-linecap: square; }
+.traced { transition: opacity 400ms linear; }
+.traced[data-gone] { opacity: 0; }
+.rim { stroke: #fff; stroke-width: 8; }
+.walk { stroke: var(--ink); stroke-width: 3; }
+.rim, .walk { stroke-dasharray: 1; animation: walk 280ms linear; }
+.pin { animation: land 200ms var(--settle); }
+@keyframes walk { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes land { from { transform: scale(0); } }
+
+/* ---------------------------------------------------------------- signs on the floor */
+
+.tag { display: block; font-size: max(13px, 16 * var(--p)); line-height: 1; padding: max(3px, 5 * var(--p)) max(6px, 8 * var(--p)); font-weight: 600; white-space: nowrap; }
+.tag[data-kind="you"] { background: var(--you); color: #fff; }
+.tag[data-letter] { background: var(--way-out); color: #fff; }
+/* Red is only what's in the way. The exit behind it is closed, and gray. */
+.tag[data-closed][data-closed][data-closed] { background: var(--closed); color: #fff; }
+.tag[data-kind="blocked"] { padding-left: calc(12px + max(6px, 8 * var(--p))); color: #fff; background: repeating-linear-gradient(135deg, #fff 0 4px, var(--blocked) 4px 8px) 0 0 / 12px 100% no-repeat, var(--blocked); }
+/* A little closer to the place they're about, when they stand above it or below. 11px stay free for the barrier or the blue dot. */
+.tag[data-kind="blocked"] { --closer: 6px; }
+.tag[data-kind="you"] { --closer: 0px; }
+.tag:is([data-kind="blocked"], [data-kind="you"]) { transform: translateY(round(to-zero, clamp(0px, var(--to-y, 0px) - 100% - 11px, var(--closer)) - clamp(0px, -1 * var(--to-y, 0px) - 11px, var(--closer)), 1px)); }
+/* Like a plate beside a door. */
+.tag:is([data-kind="place"], [data-kind="exit"]):not([data-letter]) { padding: max(3px, 4 * var(--p)) max(5px, 6 * var(--p)); font-size: max(13px, 13 * var(--p)); font-weight: 400; background: #fff; }
+
+/* ---------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; }
+}

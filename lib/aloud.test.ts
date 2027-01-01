@@ -18,7 +18,7 @@ const floor = (name: string, says = normal) => {
 describe("while it reads", () => {
   test("it says what Gemini is thinking about, and nothing about every single door", () => {
     expect(aloud(reading(), { counts: none, plan: null, says: normal })).toBe("Gemini is looking at the map.");
-    expect(aloud(reading({ heading: "Counting the doors" }), { counts: none, plan: null, says: normal })).toBe("Counting the doors.");
+    expect(aloud(reading({ heading: "Counting the doors" }), { counts: none, plan: null, says: normal })).toBe("Gemini: Counting the doors.");
     const finding = (doors: number) => aloud(reading({ step: "finding" }), { counts: { ...found, doors }, plan: null, says: normal });
     expect(finding(25)).toBe(finding(26));
   });

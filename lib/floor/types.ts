@@ -86,6 +86,8 @@ export type Floor = {
   outline: XY[];
   hallways: { from: string; to: string; a: XY; b: XY }[];
   walls: Wall[];
+  /** Whether the walls are the printed ones. If not, they only run along the hallways. */
+  hasRooms: boolean;
   /** In the order of `sign.doors`. */
   doors: FloorDoor[];
   exits: FloorExit[];

@@ -18,6 +18,8 @@ export type Look = {
   closed?: string;
   /** How much of the printed map stays visible on the floor, from 0 to 1. */
   print: number;
+  /** The same for a map without printed rooms. There, nothing else would fill the floor. Left out: like `print`. */
+  printAlone?: number;
   wallHeight: number;
   wallWidth: number;
   /** How thick the plate under the building is. */
@@ -77,6 +79,39 @@ export const GREY: Look = {
   nearShadow: 0.28,
 };
 
+/**
+ * Daylight: light comes in through the open exit, and everything else is in the shade. The floor is dark enough that the lit hallway stands out,
+ * and light enough that the green line keeps 3 to 1 everywhere. The walls are low, so you see into every room. What's lit are their tops.
+ */
+export const DAYLIGHT: Look = {
+  floor: "#b6bfc5",
+  hall: "#a7b1b8",
+  wall: "#566874",
+  wallTop: "#ffffff",
+  wayOut: "#00632f",
+  you: "#0b57d0",
+  blocked: "#a01016",
+  closed: "#333d44",
+  found: "#12181c",
+  numbers: "#12181c",
+  stairs: "#6d7d89",
+  print: 0,
+  printAlone: 0.5,
+  wallHeight: 1.4,
+  wallWidth: 0.6,
+  plate: 0.9,
+  lineWidth: 2,
+  sky: 0.05,
+  sun: 0.2,
+  sunHeight: 0.45,
+  cast: 0.34,
+  nearShadow: 0,
+  doorLight: 1.25,
+  doorLightReach: 240,
+  dip: 0,
+  swing: null,
+};
+
 /** How wide the line of a step is, and the edge of the line to the exit, in pixels. */
 export const [STEP, EDGE] = [1.5, 2];
 /** How white the arrows on that line are, from 0 to 1. */
@@ -89,13 +124,16 @@ export const MARK = { you: 8, exit: 6, other: 3.5 };
 /** A color of a look as red, green and blue from 0 to 255. */
 export const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
+const NEAR_LIGHT = 40; // Without printed walls, nothing else keeps the light of the door off the paper.
 const USUAL_HALF_WIDTH = 1.9; // The hallway the sizes of a look are made for.
 
-/** The same look with walls and lines that fit the floor's hallways. In a narrow one, a high wall would hide the line. */
-export function fitLook(look: Look, halfWidth: number): Look {
+/** The same look with walls and lines that fit the floor's hallways. In a narrow one, a high wall would hide the line. `hasRooms`: the map's own walls are there. */
+export function fitLook(look: Look, halfWidth: number, hasRooms = true): Look {
   const share = Math.min(1, Math.max(0.35, halfWidth / USUAL_HALF_WIDTH));
   return {
     ...look,
+    print: hasRooms ? look.print : (look.printAlone ?? look.print),
+    doorLightReach: hasRooms ? look.doorLightReach : Math.min(look.doorLightReach, NEAR_LIGHT),
     wallHeight: look.wallHeight * share,
     wallWidth: look.wallWidth * Math.max(0.5, share),
     lineWidth: look.lineWidth * Math.max(0.5, share),

@@ -30,7 +30,7 @@ export const STEPS = ["Read the map", "Build the floor", "Find the ways out"] as
 /** Above the photo while it's being read. Only what really happens: a saved reading asks nobody, and a photo on its way isn't being read yet. */
 export function doingWords({ by, step, heading }: Pick<OpenMap, "by"> & Pick<Reading, "step" | "heading">): string {
   if (by !== "live") return "Gemini read this map earlier";
-  return step === "sending" ? "Sending the photo" : (heading ?? "Gemini is looking at the map");
+  return step === "sending" ? "Sending the photo" : (heading ? `Gemini: ${heading}` : "Gemini is looking at the map");
 }
 
 const READING: Record<ReadErrorCode, Message> = {
@@ -91,6 +91,8 @@ const curly = (text: string) => text.replaceAll("'", "’");
 export const bigWords = (step: string) => curly(step.split(". ")[0].replace(/\.$/, ""));
 /** What comes after them: "Pass 6 doors on your left." Often empty. */
 export const moreWords = (step: string) => curly(step.split(". ").slice(1).join(". "));
+/** The same without the doors, for where those are a picture: "Take the hallway next to this one." */
+export const besidesDoors = (more: string) => more.replace(/\s*Pass [^.]*\.$/, "");
 
 /** Next to the directions. After the way has changed, it says why. */
 export const leadsTo = (letter: "A" | "B") => (letter === "A" ? "This way to Exit A." : "Exit A is blocked. This way to Exit B.");

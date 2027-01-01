@@ -67,7 +67,7 @@ export function Home({ answers }: { answers: Record<"hotel" | "office", Answers>
           <h2 className="text-3xl">Find the map in your hallway</h2>
           {take}
           <p>No map nearby? Open one of these.</p>
-          <Samples className={button} />
+          <Samples />
         </section>
       </main>
       <footer className="relative grid gap-1 bg-white p-6">
@@ -103,7 +103,7 @@ function Top({ hotel, answers, isOn, isCovered, children }: TopProps) {
           {children}
           <p>{NOTICES.practice}</p>
           <p>No map nearby? Open one of these.</p>
-          <Samples className={button} />
+          <Samples />
         </div>
         <div className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element -- The 3D floor needs exactly this file. */}

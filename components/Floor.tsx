@@ -113,7 +113,7 @@ export function Floor({
 
   const ways = noStairs ? plan.stepFree : plan.ways;
   const rest = isBlocked ? ways.blocked : ways.normal;
-  const fitted = useMemo(() => fitLook(look, plan.floor.halfWidth), [look, plan]);
+  const fitted = useMemo(() => fitLook(look, plan.floor.halfWidth, plan.floor.hasRooms), [look, plan]);
   const hasNumbers = look.numbers !== undefined;
   const { turn, tilt } = { ...HOME, ...view };
   /** They lie where no wall hides them, in a usual window. They can't move with its size, or the floor would have to be built again. */

@@ -68,6 +68,10 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
     says,
     /** The way the words are about. null: the map shows none like that. */
     route,
+    /** The same way on the floor. */
+    line,
+    /** The buttons say something new already, and the words are still about the old way. */
+    isChanging,
     /** The same, ready to be shown: "This way to Exit A.", then each step in big and small words. */
     directions: plan && directionsOf(plan, says),
     /** On the button that blocks the way. null where there's nothing to block. */
@@ -75,6 +79,8 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
     exits: plan ? exitChoices(plan, says) : [],
     /** The step that is lit. null: the whole way is. */
     step: steps.pointed ?? steps.picked,
+    /** Only the one someone has picked. */
+    picked: steps.picked,
     /** The one a screen reader should say, because the keyboard has just moved to it from somewhere else. */
     heardStep: steps.heard,
     pick,
