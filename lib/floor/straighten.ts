@@ -92,3 +92,24 @@ function invert([a, b, c, d, e, f, g, h, i]: Matrix): Matrix {
 
 const dot = (p: XYZ, q: XYZ) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 const cross = (p: XYZ, q: XYZ): XYZ => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+
+/** Photo pixels to where they are while the photo still lies flat and unchanged, with the map about where the floor will be. */
+export function layFlat({ toPhoto, width, depth }: Straight): Matrix {
+  const corners = [[0, 0], [width, 0], [width, depth], [0, depth]].map(([x, y]) => move(toPhoto, { x, y }));
+  const area = corners.reduce((sum, p, i) => {
+    const q = corners[(i + 1) % 4];
+    return sum + (p.x * q.y - q.x * p.y) / 2;
+  }, 0);
+  const scale = Math.sqrt((width * depth) / Math.abs(area));
+  const middle = { x: corners.reduce((sum, { x }) => sum + x, 0) / 4, y: corners.reduce((sum, { y }) => sum + y, 0) / 4 };
+  return [scale, 0, width / 2 - scale * middle.x, 0, scale, depth / 2 - scale * middle.y, 0, 0, 1];
+}
+
+/** Floor units to where that place is while the photo still lies flat. What Gemini saw starts there. */
+export function toFlat(straight: Straight): Matrix {
+  const [flat, toPhoto] = [layFlat(straight), straight.toPhoto];
+  return flat.map((_, i) => {
+    const [row, column] = [Math.floor(i / 3) * 3, i % 3];
+    return flat[row] * toPhoto[column] + flat[row + 1] * toPhoto[column + 3] + flat[row + 2] * toPhoto[column + 6];
+  });
+}

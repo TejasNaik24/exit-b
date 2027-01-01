@@ -10,6 +10,7 @@ import { cutAll, wallsAlong } from "./walls";
 // Floor units.
 const USUAL_HALF_WIDTH = 1.5;
 const LINE_NEEDS = 0.7; // At least this much to each side of the middle stays free, so the line fits.
+const PAST_WALLS = 2; // The plate reaches this far past everything on it.
 const EXIT_WALL = { before: 3.5, behind: 3 }; // An exit's wall is this close to Gemini's point, or there is none.
 
 /** Places a hallway leads to. They have a door, and people see their name. */
@@ -49,7 +50,7 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
   return {
     straight,
     halfWidth,
-    outline: picture?.outline ?? null,
+    outline: picture?.outline ?? sheetAround(straight, [...walls.flatMap(({ a, b }) => [a, b]), ...exits.map(({ at }) => at), ...(start ? [start] : [])]),
     hallways,
     walls: cutAll(walls, [
       ...(picture?.walls ? hallways.map((hallway) => boxAlong(hallway, clear)) : []),
@@ -68,6 +69,14 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
       start: sign.youAreHere && onFloor(sign.youAreHere),
     },
   };
+}
+
+/** The map's own rectangle, grown where something reaches past it. */
+function sheetAround({ width, depth }: Floor["straight"], places: XY[]): XY[] {
+  const [xs, ys] = [places.map(({ x }) => x), places.map(({ y }) => y)];
+  const [left, top] = [Math.min(0, ...xs.map((x) => x - PAST_WALLS)), Math.min(0, ...ys.map((y) => y - PAST_WALLS))];
+  const [right, bottom] = [Math.max(width, ...xs.map((x) => x + PAST_WALLS)), Math.max(depth, ...ys.map((y) => y + PAST_WALLS))];
+  return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
 }
 
 /** Half the hallway's width, from how far the doors are from its middle. null if they don't agree. */

@@ -69,8 +69,8 @@ export type FloorDoor = { at: XY; angle: number; width: number };
 export type Floor = {
   straight: Straight;
   halfWidth: number;
-  /** null: the floor fades out 14 to 20 units from the nearest hallway. */
-  outline: XY[] | null;
+  /** The edge of the plate everything stands on: the building's shape, or the map's own rectangle if that isn't known. */
+  outline: XY[];
   hallways: { from: string; to: string; a: XY; b: XY }[];
   walls: Wall[];
   /** In the order of `sign.doors`. */

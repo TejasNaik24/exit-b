@@ -57,6 +57,26 @@ describe("buildFloor", () => {
   });
 });
 
+describe("the plate", () => {
+  test.each(floors)("$name: is the map's own rectangle when the building's shape isn't known, and holds everything", ({ floor }) => {
+    const [xs, ys] = [floor.outline.map(({ x }) => x), floor.outline.map(({ y }) => y)];
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    expect(floor.outline).toEqual([{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]);
+    const { width, depth } = floor.straight;
+    const everything = [{ x: 0, y: 0 }, { x: width, y: depth }, ...floor.walls.flatMap(({ a, b }) => [a, b]), ...floor.exits.map(({ at }) => at), ...(floor.start ? [floor.start] : [])];
+    for (const { x, y } of everything) expect(x >= left && x <= right && y >= top && y <= bottom).toBe(true);
+    // Walls don't hang over its edge.
+    for (const { a, b } of floor.walls) for (const { x, y } of [a, b]) expect(Math.min(x - left, right - x, y - top, bottom - y)).toBeGreaterThanOrEqual(1);
+  });
+
+  test("is the building's shape when the photo shows it", () => {
+    const { sign, size } = reading("second/01");
+    const outline = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 50 }];
+    const picture = { straight: straighten(sign.mapCorners, size), light: null!, walls: [], halfWidth: 2, outline };
+    expect(buildFloor(sign, size, picture).outline).toBe(outline);
+  });
+});
+
 describe("how wide the hallways are", () => {
   test("the printed walls come first", () => {
     const { sign, size } = reading("first/01");

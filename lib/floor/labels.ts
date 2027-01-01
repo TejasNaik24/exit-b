@@ -1,10 +1,16 @@
-import type { Rect, Size, XY } from "./types";
+import { project } from "./camera";
+import type { Camera, FloorDoor, Rect, Size, XY } from "./types";
 
-/**
- * `at` is the pixel it belongs to, or null if that's behind the camera.
- * A label that `must` be seen may also stand further away.
- */
-export type Label = { id: string; at: XY | null; size: Size; must: boolean };
+export type Label = {
+  id: string;
+  /** The pixel it belongs to, or null if that's behind the camera. */
+  at: XY | null;
+  /** It may only stand on this side, as a direction on the screen. So a room's number never ends up across the hallway. */
+  toward?: XY | null;
+  size: Size;
+  /** It has to be seen, so it may also stand further away. */
+  must: boolean;
+};
 
 /** `x` and `y` are the top left corner. `spot` is null if there was no room, so it's hidden. */
 export type Placed = { id: string; x: number; y: number; spot: number | null };
@@ -27,6 +33,7 @@ const OFF_SCREEN = 24;
 const DISTANCES = [12, 24, 42, 64, 90, 120];
 const NEAR = 2; // Only the first distances, for labels that can be left out.
 const LINE_COST = 0.35; // For each pixel of line it covers.
+const TOWARD = 0.35; // How exactly a label has to stand in its direction. 1 is exactly, 0 is a quarter turn off.
 
 /**
  * All sides a label can stand on. `in` is the point of the label that is closest to its place, from 0 to 1.
@@ -50,7 +57,7 @@ const SIDES: { in: [number, number]; to: [number, number]; cost: number }[] = [
 /** Finds a spot for every label, the most important one first. No two touch. */
 export function placeLabels(labels: Label[], { free, keepClear, lines, before }: Space): Placed[] {
   const taken = [...keepClear];
-  return labels.map(({ id, at, size, must }) => {
+  return labels.map(({ id, at, toward, size, must }) => {
     const spot = at && isIn(at, free) ? bestSpot(at) : null;
     if (!at || spot === null) return { id, x: 0, y: 0, spot: null };
     const box = boxAt(spot, at, size);
@@ -58,7 +65,7 @@ export function placeLabels(labels: Label[], { free, keepClear, lines, before }:
     return { id, x: box.x, y: box.y, spot };
 
     function bestSpot(at: XY): number | null {
-      const isFree = (box: Rect) => fitsIn(box, free) && taken.every((other) => !touch(box, other));
+      const isFree = (box: Rect) => isToward(box, at, toward) && fitsIn(box, free) && taken.every((other) => !touch(box, other));
       const last = before.find((one) => one.id === id)?.spot ?? null;
       if (last !== null && isFree(boxAt(last, at, size))) return last;
 
@@ -74,6 +81,19 @@ export function placeLabels(labels: Label[], { free, keepClear, lines, before }:
       return best && best.spot;
     }
   });
+}
+
+/** Where a room's number belongs: at its door, on the side of the room. */
+export function atDoor({ at, angle }: FloorDoor, height: number, camera: Camera, screen: Size): Pick<Label, "at" | "toward"> {
+  const on = (x: number, y: number) => project(camera, [x, height, y], screen);
+  const [door, room] = [on(at.x, at.y), on(at.x + Math.sin(angle), at.y - Math.cos(angle))];
+  return { at: door, toward: door && room && { x: room.x - door.x, y: room.y - door.y } };
+}
+
+function isToward({ x, y, width, height }: Rect, at: XY, toward?: XY | null) {
+  if (!toward) return true;
+  const [dx, dy] = [x + width / 2 - at.x, y + height / 2 - at.y];
+  return dx * toward.x + dy * toward.y >= TOWARD * Math.hypot(dx, dy) * Math.hypot(toward.x, toward.y);
 }
 
 function boxAt(spot: number, at: XY, size: Size): Rect {

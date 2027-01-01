@@ -4,7 +4,7 @@ import { ALL } from "../sign/fixtures/readings";
 import { findRoute, type Route } from "../sign/route";
 import { buildFloor } from "./build";
 import { closeUp, edgesOf, fitCamera, project } from "./camera";
-import { placeLabels, type Label, type Placed } from "./labels";
+import { atDoor, placeLabels, type Label, type Placed } from "./labels";
 import { drawLine } from "./line";
 import type { Floor, Rect, Size, View, XY, XYZ } from "./types";
 
@@ -60,6 +60,19 @@ describe("placeLabels", () => {
     const placed = placeLabels([label("a", 300, 200), ...rooms], nothing);
     expect(placed[0].spot).not.toBeNull();
     expect(placed.filter(({ spot }) => spot === null).length).toBeGreaterThan(5);
+  });
+
+  test("a room's number only stands on the side of its room, even if it stood elsewhere before", () => {
+    for (let turn = 0; turn < 24; turn++) {
+      const toward = { x: Math.cos((turn * Math.PI) / 12) * 30, y: Math.sin((turn * Math.PI) / 12) * 30 };
+      const labels = [label("a", 300, 200, { toward, size: { width: 30, height: 18 }, must: false })];
+      for (const before of [[], [{ id: "a", x: 0, y: 0, spot: 0 }], [{ id: "a", x: 0, y: 0, spot: 7 }]]) {
+        const [placed] = placeLabels(labels, { ...nothing, before });
+        expect(placed.spot).not.toBeNull();
+        const middle = { x: placed.x + 15 - 300, y: placed.y + 9 - 200 };
+        expect(middle.x * toward.x + middle.y * toward.y).toBeGreaterThan(0);
+      }
+    }
   });
 
   test("leaves out what is off the screen or behind the camera", () => {
@@ -124,7 +137,7 @@ test.each(ALL)("$name: labels never touch, and you, A and B are always there", (
       ...exits.filter(({ id }) => isMust(id)).map(({ id, at }) => ({ id, at: on(at), size: exit, must: true })),
       ...(dot ? [{ id: "you", at: dot, size: you, must: true }] : []),
       ...exits.filter(({ id }) => !isMust(id)).map(({ id, at }) => ({ id, at: on(at), size: exit, must: false })),
-      ...floor.doors.map(({ at }, i) => ({ id: `door ${i}`, at: on(at), size: room, must: false })),
+      ...floor.doors.map((door, i) => ({ id: `door ${i}`, ...atDoor(door, 0, camera, screen), size: room, must: false })),
     ];
     const keepClear = dot ? [{ x: dot.x - 14, y: dot.y - 14, width: 28, height: 28 }] : [];
     const placed = placeLabels(labels, { free, keepClear, lines: lines.map((line) => line.map((p) => on(p)!)), before: [] });
@@ -135,6 +148,12 @@ test.each(ALL)("$name: labels never touch, and you, A and B are always there", (
         expect.unreachable("a label leaves the free space");
       }
     }
+    placed.forEach(({ x, y, spot }, i) => {
+      const { at, toward, size } = labels[i];
+      if (spot === null || !at || !toward) return;
+      const beside = (x + size.width / 2 - at.x) * toward.x + (y + size.height / 2 - at.y) * toward.y;
+      if (beside <= 0) expect.unreachable("a room's number is on the wrong side of the hallway");
+    });
     const taken = [...keepClear, ...boxes];
     taken.forEach((p, i) => {
       for (const q of taken.slice(i + 1)) if (overlap(p, q)) expect.unreachable("two labels touch");

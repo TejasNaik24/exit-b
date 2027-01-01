@@ -58,6 +58,38 @@ function frame(points: XYZ[], { right, up, back }: Pick<Camera, "right" | "up" |
   };
 }
 
+/** Where a photo is before it turns into a floor: as big as fits. It starts on a whole pixel, or the browser would move it there. */
+export function photoBox(photo: Size, free: Rect): Rect {
+  const [left, top] = [Math.ceil(free.x), Math.ceil(free.y)];
+  const [wide, high] = [Math.floor(free.x + free.width) - left, Math.floor(free.y + free.height) - top];
+  const scale = Math.min(wide / photo.width, high / photo.height);
+  const [width, height] = [photo.width * scale, photo.height * scale];
+  return { x: left + Math.floor((wide - width) / 2), y: top + Math.floor((high - height) / 2), width, height };
+}
+
+/**
+ * On the way from one camera to another. Both have to look in the same direction.
+ * It mixes where things are on the screen, not where the cameras are, so nothing speeds up or swings out.
+ */
+export function between(p: Camera, q: Camera, share: number, screen: Size): Camera {
+  const mix = (a: number, b: number) => a + (b - a) * share;
+  const seen = ({ position, right, up, back, fov, offset }: Camera) => {
+    const size = screen.height / 2 / Math.tan(fov / 2) / dot(position, back);
+    return { size, x: -offset[0] - dot(position, right) * size, y: -offset[1] + dot(position, up) * size };
+  };
+  const [from, to] = [seen(p), seen(q)];
+  const tan = mix(Math.tan(p.fov / 2), Math.tan(q.fov / 2));
+  const size = mix(from.size, to.size);
+  const offset: [number, number] = [mix(p.offset[0], q.offset[0]), mix(p.offset[1], q.offset[1])];
+  const along = {
+    right: (-offset[0] - mix(from.x, to.x)) / size,
+    up: (offset[1] + mix(from.y, to.y)) / size,
+    back: screen.height / 2 / tan / size,
+  };
+  const position = ([0, 1, 2] as const).map((i) => q.right[i] * along.right + q.up[i] * along.up + q.back[i] * along.back) as XYZ;
+  return { position, right: q.right, up: q.up, back: q.back, fov: 2 * Math.atan(tan), offset };
+}
+
 /** Where a point is on the screen. null if it's behind the camera. */
 export function project({ position, right, up, back, fov, offset }: Camera, p: XYZ, screen: Size): XY | null {
   const from: XYZ = [p[0] - position[0], p[1] - position[1], p[2] - position[2]];
@@ -109,9 +141,7 @@ export function cornersOf({ width, height }: Size): XYZ[] {
 }
 
 /** Everything on a floor that has to be on the screen. */
-export function edgesOf({ straight, walls, hallways, exits, start }: Floor, wallHeight: number): XYZ[] {
-  const ends = [...walls, ...hallways].flatMap(({ a, b }) => [a, b]);
-  const places = [...ends, ...exits.map(({ at }) => at), ...(start ? [start] : [])];
-  if (places.length === 0) return cornersOf({ width: straight.width, height: straight.depth });
+export function edgesOf({ outline, walls, hallways, exits, start }: Floor, wallHeight: number): XYZ[] {
+  const places = [...outline, ...[...walls, ...hallways].flatMap(({ a, b }) => [a, b]), ...exits.map(({ at }) => at), ...(start ? [start] : [])];
   return places.flatMap(({ x, y }): XYZ[] => [[x, 0, y], [x, wallHeight, y]]);
 }

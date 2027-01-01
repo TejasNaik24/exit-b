@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ALL, reading } from "../sign/fixtures/readings";
 import type { Point, Sign } from "../sign/schema";
-import { move, straighten, toPixels } from "./straighten";
+import { layFlat, move, straighten, toFlat, toPixels } from "./straighten";
 import type { XY } from "./types";
 
 const PHOTO = { width: 1600, height: 1200 };
@@ -104,5 +104,33 @@ describe("straighten", () => {
     const { sign, size } = reading("second/01");
     const { width, depth } = straighten(sign.mapCorners, size);
     expect(width / depth).toBeCloseTo(1.587, 2);
+  });
+});
+
+describe("layFlat", () => {
+  test.each(ALL)("$name: lays the photo down upright, with the map where the floor will be", ({ sign, size }) => {
+    const straight = straighten(sign.mapCorners, size);
+    const matrix = layFlat(straight);
+    const [o, x, y] = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }].map((p) => move(matrix, p));
+    // Not turned, not mirrored, not stretched.
+    expect(x.y - o.y).toBeCloseTo(0);
+    expect(y.x - o.x).toBeCloseTo(0);
+    expect(x.x - o.x).toBeCloseTo(y.y - o.y);
+    expect(x.x - o.x).toBeGreaterThan(0);
+
+    const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => ({ x: u * straight.width, y: v * straight.depth }));
+    const inPhoto = corners.map((corner) => move(matrix, move(straight.toPhoto, corner)));
+    const middle = (points: { x: number; y: number }[]) => [points.reduce((sum, p) => sum + p.x, 0) / 4, points.reduce((sum, p) => sum + p.y, 0) / 4];
+    expect(middle(inPhoto)).toEqual(middle(corners).map((value) => expect.closeTo(value)));
+  });
+
+  test.each(ALL)("$name: what Gemini saw lies on the same spot of the photo", ({ sign, size }) => {
+    const straight = straighten(sign.mapCorners, size);
+    const flat = toFlat(straight);
+    for (const { point } of sign.nodes) {
+      const pixel = toPixels(point, size);
+      const [there, direct] = [move(flat, move(straight.toFloor, pixel)), move(layFlat(straight), pixel)];
+      expect(Math.hypot(there.x - direct.x, there.y - direct.y)).toBeLessThan(0.001);
+    }
   });
 });

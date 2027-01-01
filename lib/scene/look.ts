@@ -1,0 +1,57 @@
+/** What a design can change about the floor. Colors are written like #e8e8e6. Lengths are in floor units. */
+export type Look = {
+  floor: string;
+  /** The sides of the walls, and their tops. */
+  wall: string;
+  wallTop: string;
+  /** Only the line to the exit and the exit itself have this color. */
+  wayOut: string;
+  you: string;
+  blocked: string;
+  /** What Gemini found, while it's still drawn on the photo, and the wave. */
+  found: string;
+  /** How much of the printed map stays visible on the floor, from 0 to 1. */
+  print: number;
+  wallHeight: number;
+  wallWidth: number;
+  /** How thick the plate under the building is. */
+  plate: number;
+  lineWidth: number;
+  /** How dark corners get that see little of the sky, and the shadows from the light of the exit. From 0 to 1. */
+  sky: number;
+  sun: number;
+  /** How high the light stands. In radians above the floor. Low light makes long shadows. */
+  sunHeight: number;
+};
+
+/** No design at all, just to see that everything is right. */
+export const GREY: Look = {
+  floor: "#f4f4f3",
+  wall: "#dcdcdb",
+  wallTop: "#ffffff",
+  wayOut: "#0a8f4d",
+  you: "#1464f4",
+  blocked: "#d3311f",
+  found: "#111111",
+  print: 0.35,
+  wallHeight: 2,
+  wallWidth: 0.5,
+  plate: 0.9,
+  lineWidth: 1.1,
+  sky: 0.55,
+  sun: 0.16,
+  sunHeight: 0.75,
+};
+
+const USUAL_HALF_WIDTH = 1.9; // The hallway the sizes of a look are made for.
+
+/** The same look with walls and lines that fit the floor's hallways. In a narrow one, a high wall would hide the line. */
+export function fitLook(look: Look, halfWidth: number): Look {
+  const share = Math.min(1, Math.max(0.35, halfWidth / USUAL_HALF_WIDTH));
+  return {
+    ...look,
+    wallHeight: look.wallHeight * share,
+    wallWidth: look.wallWidth * Math.max(0.5, share),
+    lineWidth: look.lineWidth * Math.max(0.5, share),
+  };
+}

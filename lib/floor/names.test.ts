@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { findBackup } from "../sign/backup";
 import { ALL, reading } from "../sign/fixtures/readings";
 import { findRoute } from "../sign/route";
-import { plainNames } from "./names";
+import { plainNames, signWords } from "./names";
 
 const lastWords = (name: string) => {
   const { sign, size } = reading(name);
@@ -33,6 +33,11 @@ describe("plainNames", () => {
     }
   });
 
+  test('drops a refuge area\'s name if it only says "refuge"', () => {
+    const { sign, size } = reading("made-up/refuge");
+    expect(findRoute(plainNames(sign), size, { noStairs: true })?.steps.at(-1)?.text).toBe("You're at the refuge area. Wait there for help.");
+  });
+
   test("leaves room numbers and everything else alone", () => {
     const { sign } = reading("second/01");
     const after = plainNames(sign);
@@ -48,6 +53,34 @@ describe("plainNames", () => {
       expect(way(after)).toEqual(way(before));
       if (!before || !after) continue;
       expect(way(findBackup(plainNames(sign), size, after, { noStairs }))).toEqual(way(findBackup(sign, size, before, { noStairs })));
+    }
+  });
+});
+
+describe("signWords", () => {
+  test("says in English what a place is, whatever is printed", () => {
+    expect(signWords({ kind: "elevator", name: "エレベーター" })).toBe("Elevator");
+    expect(signWords({ kind: "stairs", name: "Kellerabgang" })).toBe("Stairs");
+    expect(signWords({ kind: "refuge", name: null })).toBe("Refuge area");
+    expect(signWords({ kind: "exit", name: null })).toBe("Exit");
+  });
+
+  test("uses an exit's own name, until it's one of the two ways out", () => {
+    expect(signWords({ kind: "exit", name: "Stair 2" })).toBe("Stair 2");
+    expect(signWords({ kind: "exit", name: "Stair 2" }, "A")).toBe("Exit A");
+    expect(signWords({ kind: "exit", name: null }, "B")).toBe("Exit B");
+  });
+
+  test("never calls a refuge area an exit", () => {
+    expect(signWords({ kind: "refuge", name: "Refuge" }, "A")).toBe("Refuge area A");
+  });
+
+  test("has words for every place on every sign", () => {
+    for (const { sign } of ALL) {
+      for (const { kind, label } of plainNames(sign).nodes) {
+        if (kind === "junction" || kind === "corner" || kind === "deadend") continue;
+        expect(signWords({ kind, name: label })).toMatch(/^[ -~]{3,14}$/);
+      }
     }
   });
 });

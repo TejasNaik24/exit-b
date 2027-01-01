@@ -5,15 +5,16 @@ import type { NodeKind, Sign } from "../sign/schema";
 // People still see what is printed in the photo.
 
 const LONGEST = 14;
-const SAYS_ONLY_EXIT = /^((fire|emergency) )?(exit|escape)$|^notausgang$|^uscita di emergenza$/i;
+const SAYS_ONLY_ITS_KIND = /^((fire|emergency) )?(exit|escape)$|^notausgang$|^uscita di emergenza$|^(area of )?refuge( area)?$/i;
 const PLACES: ReadonlySet<NodeKind> = new Set(["exit", "stairs", "refuge"]);
+const WORDS: Partial<Record<NodeKind, string>> = { exit: "Exit", stairs: "Stairs", elevator: "Elevator", refuge: "Refuge area" };
 
 /** The same sign with plain names for its exits, or none. Use it before finding routes. */
 export function plainNames(sign: Sign): Sign {
   const labels = sign.nodes.map(({ label }) => label);
   const isUseful = (label: string) => {
     const isShared = labels.indexOf(label) !== labels.lastIndexOf(label);
-    return label.length <= LONGEST && !isShared && !SAYS_ONLY_EXIT.test(label.trim());
+    return label.length <= LONGEST && !isShared && !SAYS_ONLY_ITS_KIND.test(label.trim());
   };
   return {
     ...sign,
@@ -22,6 +23,16 @@ export function plainNames(sign: Sign): Sign {
       return { ...node, label: isUseful(node.label) ? quietly(node.label) : null };
     }),
   };
+}
+
+/**
+ * What the sign at a place on the floor says. In English, because the photo already shows what's printed there.
+ * The letter is for the two ways out. A refuge area stays one: you wait there, it doesn't lead outside.
+ */
+export function signWords({ kind, name }: { kind: NodeKind; name: string | null }, letter: "A" | "B" | null = null): string {
+  const word = WORDS[kind] ?? "";
+  if (letter) return `${word} ${letter}`;
+  return kind === "exit" && name ? name : word;
 }
 
 /** "STAIR 2" becomes "Stair 2". Short codes like "S2" and names in lower case stay as they are. */

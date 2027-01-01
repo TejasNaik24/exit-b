@@ -2,7 +2,7 @@ import { Matrix4, PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { ALL } from "../sign/fixtures/readings";
 import { buildFloor } from "./build";
-import { closeUp, cornersOf, edgesOf, fitCamera, floorAt, project, zoomAt } from "./camera";
+import { between, closeUp, cornersOf, edgesOf, fitCamera, floorAt, photoBox, project, zoomAt } from "./camera";
 import type { Camera, Rect, Size, View, XYZ } from "./types";
 
 const HOME: View = { turn: 0, tilt: 0.8, zoom: 1, focus: { x: 0, y: 0 } };
@@ -86,6 +86,47 @@ describe("fitCamera", () => {
     for (const value of numbers(fitCamera(buildings[0], HOME, screen, { x: 0, y: 0, width: 0, height: 0 }))) {
       expect(Number.isFinite(value)).toBe(true);
     }
+  });
+});
+
+describe("photoBox", () => {
+  test("is as big as fits, in the middle, with the photo's exact proportions, and starts on a whole pixel", () => {
+    for (const photo of [{ width: 1600, height: 900 }, { width: 1200, height: 1600 }, { width: 800, height: 416 }]) {
+      for (const free of [{ x: 24, y: 72.5, width: 992, height: 780 }, { x: 8, y: 52, width: 374.4, height: 420.64 }]) {
+        const { x, y, width, height } = photoBox(photo, free);
+        expect([x % 1, y % 1]).toEqual([0, 0]);
+        expect(width / height).toBeCloseTo(photo.width / photo.height, 10);
+        expect(Math.min(free.width - width, free.height - height)).toBeLessThan(2);
+        expect(Math.abs(2 * x + width - 2 * free.x - free.width)).toBeLessThan(3);
+        expect(Math.abs(2 * y + height - 2 * free.y - free.height)).toBeLessThan(3);
+        expect(x >= free.x && y >= free.y && x + width <= free.x + free.width && y + height <= free.y + free.height).toBe(true);
+      }
+    }
+  });
+});
+
+describe("between", () => {
+  const { screen, free } = screens[0];
+  const photo = fitCamera(cornersOf({ width: 140, height: 90 }), { ...HOME, tilt: 0 }, screen, { x: 100, y: 100, width: 1240, height: 700 });
+  const floor = fitCamera(buildings[0], { ...HOME, tilt: 0 }, screen, free);
+  const places: XYZ[] = [[0, 0, 0], [60, 0, 20], [120, 0, 45]];
+  const at = (share: number) => places.map((p) => project(between(photo, floor, share, screen), p, screen)!);
+
+  test("starts exactly at one camera and ends exactly at the other", () => {
+    for (const [share, camera] of [[0, photo], [1, floor]] as const) {
+      at(share).forEach(({ x, y }, i) => {
+        const there = project(camera, places[i], screen)!;
+        expect([x, y]).toEqual([expect.closeTo(there.x, 6), expect.closeTo(there.y, 6)]);
+      });
+    }
+  });
+
+  test("gets there in a straight line, at an even pace", () => {
+    const [from, half, to] = [at(0), at(0.5), at(1)];
+    half.forEach(({ x, y }, i) => {
+      expect(x).toBeCloseTo((from[i].x + to[i].x) / 2, 6);
+      expect(y).toBeCloseTo((from[i].y + to[i].y) / 2, 6);
+    });
   });
 });
 
