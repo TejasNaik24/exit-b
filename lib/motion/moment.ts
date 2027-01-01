@@ -26,6 +26,8 @@ export type Moment = {
   blockages: { blockage: Blockage; amount: number }[];
   /** How far each exit is closed, by ID. */
   closed: Record<string, number>;
+  /** How far each exit is no way out for this person, by ID. Then it doesn't have that color anymore. */
+  unusable: Record<string, number>;
   /** How much light comes in through each exit, by ID. What's missing to 1 comes from nowhere special. */
   light: Record<string, number>;
 };

@@ -236,7 +236,7 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
 
       for (const { exit, swing } of doors) {
         if (moment.walls <= 0) break;
-        const [lights, closed] = [moment.light[exit.id] ?? 0, moment.closed[exit.id] ?? 0];
+        const [lights, closed, unusable] = [moment.light, moment.closed, moment.unusable].map((shares) => shares[exit.id] ?? 0);
         if (look.swing !== null && lights * open > 0) {
           trace(swing.arc);
           stroke(look.wayOut, LEAST.arc * one, lights * open);
@@ -244,7 +244,7 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
         const hinge = swing.leaf[0];
         const angle = exit.angle - Math.PI / 2 + (lights * Math.PI) / 2;
         trace([hinge, { x: hinge.x + Math.cos(angle) * exit.width, y: hinge.y + Math.sin(angle) * exit.width }]);
-        stroke(blend(look.wayOut, look.blocked, closed), Math.max(0.5, LEAST.door * one), moment.walls);
+        stroke(blend(blend(look.wayOut, look.swing ?? look.wall, unusable), look.blocked, closed), Math.max(0.5, LEAST.door * one), moment.walls);
       }
 
       const dot = (at: XY, color: string, radius: number, alpha: number) => {

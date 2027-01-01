@@ -26,11 +26,12 @@ export function waysOut(sign: Sign, size: Size, floor: Floor, noStairs: boolean)
   const a = findRoute(sign, size, { noStairs });
   const b = a && findBackup(sign, size, a, { noStairs });
   const exitA = a?.destination.id ?? null;
+  const unusable = noStairs ? floor.exits.filter(({ isWayOut, needsStairs }) => isWayOut && needsStairs !== false).map(({ id }) => id) : [];
   return {
     a,
     b,
-    normal: { way: a && drawLine(a, floor), exit: exitA, blockage: null, closed: null },
-    blocked: { way: b && drawLine(b, floor), exit: b?.destination.id ?? null, blockage: a && placeBlockage(a, b, floor), closed: exitA },
+    normal: { way: a && drawLine(a, floor), exit: exitA, blockage: null, closed: null, unusable },
+    blocked: { way: b && drawLine(b, floor), exit: b?.destination.id ?? null, blockage: a && placeBlockage(a, b, floor), closed: exitA, unusable },
   };
 }
 

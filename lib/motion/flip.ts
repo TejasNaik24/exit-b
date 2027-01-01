@@ -19,13 +19,16 @@ export type Rest = {
   exit: string | null;
   blockage: Blockage | null;
   closed: string | null;
+  /** Exits that need stairs, for someone who can't use them. */
+  unusable: string[];
 };
 
-export const atRest = ({ way, exit, blockage, closed }: Rest): Moment => ({
+export const atRest = ({ way, exit, blockage, closed, unusable }: Rest): Moment => ({
   drawn: 0, you: 1, lift: 1, straight: 1, tilt: 1, walls: 1, wave: 0, glow: 0,
   ways: way ? [{ line: way, from: 0, to: 1 }] : [],
   blockages: blockage ? [{ blockage, amount: 1 }] : [],
   closed: closed ? { [closed]: 1 } : {},
+  unusable: Object.fromEntries(unusable.map((id) => [id, 1])),
   light: exit ? { [exit]: 1 } : {},
 });
 
@@ -75,15 +78,17 @@ export function settleAt(from: Moment, to: Rest, ms: number): Moment {
     blockages.push({ blockage: to.blockage, amount: quick(part(ms, 0, BLOCK_MS)) });
   }
 
-  const each = (now: Record<string, number>, goal: string | null, share: number) => {
-    const ids = new Set([...Object.keys(now), ...(goal ? [goal] : [])]);
-    return Object.fromEntries([...ids].map((id) => [id, go(now[id] ?? 0, Number(id === goal), share)]).filter(([, value]) => value !== 0));
+  const each = (now: Record<string, number>, goals: (string | null)[], share: number) => {
+    const ids = new Set([...Object.keys(now), ...goals.filter((id) => id !== null)]);
+    return Object.fromEntries([...ids].map((id) => [id, go(now[id] ?? 0, Number(goals.includes(id)), share)]).filter(([, value]) => value !== 0));
   };
+  const lighting = soft(part(ms, pull, lit));
   return {
     ...from,
     ways: ways.filter((way) => way.to > 0),
     blockages: blockages.filter(({ amount }) => amount > 0),
-    closed: each(from.closed, to.closed, soft(part(ms, close, close + CLOSE_MS))),
-    light: each(from.light, to.exit, soft(part(ms, pull, lit))),
+    closed: each(from.closed, [to.closed], soft(part(ms, close, close + CLOSE_MS))),
+    unusable: each(from.unusable, to.unusable, lighting),
+    light: each(from.light, [to.exit], lighting),
   };
 }

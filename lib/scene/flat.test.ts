@@ -3,6 +3,7 @@ import { project } from "../floor/camera";
 import { INPUTS } from "../floor/testing";
 import type { Camera, Rect, Size, XY } from "../floor/types";
 import { BUILD_MS, buildAt, foldAt, SHOT_MS } from "../motion/build";
+import { atRest } from "../motion/flip";
 import type { Moment } from "../motion/moment";
 import { planOf } from "../motion/ways";
 import { createFlat } from "./flat";
@@ -61,7 +62,7 @@ const photo: Rect = { x: 320, y: 90, width: 600, height: 337.5 };
 const view = { turn: 0.4, tilt: 0.9, zoom: 1, focus: { x: 50, y: 30 } };
 const HOTEL = INPUTS.find(({ name }) => name.startsWith("second/01"))!;
 const plan = planOf(HOTEL);
-const normal = { wave: plan.wave, way: plan.ways.normal.way, exit: plan.ways.normal.exit };
+const normal = { wave: plan.wave, ...plan.ways.normal };
 const picture = { width: HOTEL.size.width, height: HOTEL.size.height } as unknown as ImageBitmap;
 const play: Play = { floor: plan.floor, photo: picture, size: HOTEL.size, light: null, wave: plan.wave, look: GREY };
 const shotOf = (moment: Moment, more: Partial<Shot> = {}): Shot => ({ moment, view, home: view, free, photo, ...more });
@@ -154,6 +155,14 @@ test("only ways out have the color of the way out, on the photo and on the floor
   }
 });
 
+test("nothing has the color of the way out if there is none without stairs", async () => {
+  const { stage, drawn } = await open();
+  stage.show(shotOf(atRest(plan.stepFree.normal)));
+  expect(colored(drawn, GREY.wayOut)).toEqual([]);
+  stage.show(shotOf(atRest(plan.ways.normal)));
+  expect(colored(drawn, GREY.wayOut).length).toBeGreaterThan(0);
+});
+
 test("an exit that is closed isn't the color of the way out anymore", async () => {
   const { stage, drawn } = await open();
   const end = buildAt(SHOT_MS, normal);
@@ -202,7 +211,7 @@ test.each(INPUTS.map((input) => [input.name, input] as const))("draws %s at ever
   const look = { ...GREY, swing: "#333333" };
   const { stage, drawn } = await open({ floor, size: input.size, wave, look });
   for (const ms of [0, 500, 1000, 1800, BUILD_MS + 600, SHOT_MS]) {
-    const moment = buildAt(ms, { wave, way: ways.normal.way, exit: ways.normal.exit });
+    const moment = buildAt(ms, { wave, ...ways.normal });
     const { blockage } = ways.blocked;
     expect(stage.show(shotOf({ ...moment, blockages: blockage && ms === SHOT_MS ? [{ blockage, amount: 0.5 }] : [] }, { step: { from: 1, to: 4, amount: 1 }, flow: 2.5 }))).not.toBeNull();
     for (const { points, alpha } of drawn) {

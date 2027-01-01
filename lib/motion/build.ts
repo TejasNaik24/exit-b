@@ -1,6 +1,6 @@
-import type { Line, Wave } from "../floor/types";
+import type { Wave } from "../floor/types";
 import { part, soft } from "./ease";
-import { atRest } from "./flip";
+import { atRest, type Rest } from "./flip";
 import type { Moment } from "./moment";
 
 // From the flat photo to the finished floor, in one shot. All times are in milliseconds.
@@ -16,11 +16,11 @@ const WALLS = [1450, 2500];
 const LINES_FADE = [1700, 2400];
 
 /** What the shot shows at the end. Without a dot there's no wave, and without a way out there's no line. */
-export type Shot = { wave: Wave | null; way: Line | null; exit: string | null };
+export type Shot = { wave: Wave | null } & Pick<Rest, "way" | "exit" | "unusable">;
 
 /** The shot after this much time. */
-export function buildAt(ms: number, { wave, way, exit }: Shot): Moment {
-  const end = atRest({ way, exit, blockage: null, closed: null });
+export function buildAt(ms: number, { wave, way, exit, unusable }: Shot): Moment {
+  const end = atRest({ way, exit, blockage: null, closed: null, unusable });
   if (ms >= SHOT_MS) return end;
 
   const share = ([from, to]: number[]) => soft(part(ms, from, to));
@@ -40,6 +40,7 @@ export function buildAt(ms: number, { wave, way, exit }: Shot): Moment {
     ways: way && drawn > 0 ? [{ line: way, from: 0, to: drawn }] : [],
     blockages: [],
     closed: {},
+    unusable: end.unusable,
     light: exit ? { [exit]: soft(part(ms, found, found + 350)) } : {},
   };
 }

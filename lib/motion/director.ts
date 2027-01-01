@@ -53,7 +53,7 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
   let touched = 0;
   let flow = 0;
   let state: "photo" | "shot" | "floor" = at ? "floor" : "photo";
-  let to: Rest = at ?? { way: shot.way, exit: shot.exit, blockage: null, closed: null };
+  let to: Rest = at ?? { way: shot.way, exit: shot.exit, blockage: null, closed: null, unusable: shot.unusable };
   let from: Moment = atRest(to);
   let said = to;
   let range: [number, number] = [0, 0];
@@ -113,7 +113,8 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
   };
 }
 
-const isSame = (p: Rest, q: Rest) => p.way === q.way && p.exit === q.exit && p.blockage === q.blockage && p.closed === q.closed;
+const isSame = (p: Rest, q: Rest) =>
+  p.way === q.way && p.exit === q.exit && p.blockage === q.blockage && p.closed === q.closed && p.unusable === q.unusable;
 
 /** A share that runs to its goal at a steady speed, so it can turn around at any time. */
 function slider(ms: number) {

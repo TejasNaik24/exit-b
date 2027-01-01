@@ -4,7 +4,7 @@ export type Look = {
   /** The sides of the walls, and their tops. */
   wall: string;
   wallTop: string;
-  /** Only the line to the exit and the exit itself have this color. */
+  /** Only the line to the exit and the exits themselves have this color. An exit that's no use to this person looks like any other door. */
   wayOut: string;
   you: string;
   blocked: string;

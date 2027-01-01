@@ -10,7 +10,7 @@ import { waysOut } from "./ways";
 const { sign, size } = reading("second/01");
 const floor = buildFloor(sign, size, null);
 const { a, b, normal, blocked } = waysOut(sign, size, floor, false);
-const shot: Shot = { wave: spreadWave(floor), way: normal.way, exit: normal.exit };
+const shot: Shot = { wave: spreadWave(floor), ...normal };
 
 /** Lets time pass in small steps, as a screen does. */
 function pass(director: Director, ms: number) {
@@ -26,6 +26,19 @@ describe("waysOut", () => {
     expect(normal).toMatchObject({ exit: a!.destination.id, blockage: null, closed: null });
     expect(blocked).toMatchObject({ exit: b!.destination.id, closed: a!.destination.id });
     expect(blocked.blockage).not.toBeNull();
+  });
+
+  test("without stairs, only exits that surely have none are still ways out", () => {
+    const unusable = (name: string, noStairs: boolean) => {
+      const { sign, size } = reading(name);
+      const { normal, blocked } = waysOut(sign, size, buildFloor(sign, size, null), noStairs);
+      expect(blocked.unusable).toBe(normal.unusable);
+      return normal.unusable;
+    };
+    for (const name of ["second/01", "first/06", "first/15"]) expect(unusable(name, false)).toEqual([]);
+    expect(unusable("second/01", true)).toEqual(["E1", "E2"]);
+    expect(unusable("first/06", true)).toEqual(["E5", "E6", "E7"]);
+    expect(unusable("first/15", true)).toEqual(["E1", "E2"]); // The sign doesn't say whether these have stairs.
   });
 
   test.each(ALL)("$name: always has an answer, also without stairs", ({ sign, size }) => {
@@ -66,6 +79,18 @@ describe("createDirector", () => {
     const done = createDirector(shot, { at: normal });
     done.build();
     expect(done.next(0).moment).toEqual(atRest(normal));
+  });
+
+  // Without a dot there's no way out either way. But with no stairs, its three stairs aren't ways out anymore.
+  test("sees the difference even where neither way leads anywhere", () => {
+    const { sign, size } = reading("first/13");
+    const floor = buildFloor(sign, size, null);
+    const [all, stepFree] = [false, true].map((noStairs) => waysOut(sign, size, floor, noStairs).normal);
+    const director = createDirector({ wave: null, ...all }, { at: all });
+    director.go(stepFree);
+    expect(pass(director, 1000).moment.unusable).toEqual({ S1: 1, S2: 1, S3: 1 });
+    director.go(all);
+    expect(pass(director, 1000).moment.unusable).toEqual({});
   });
 
   test("a skip shows the end right away", () => {

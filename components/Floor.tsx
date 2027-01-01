@@ -78,7 +78,7 @@ export function Floor({
 
   const start = useEffectEvent(() =>
     createDirector(
-      { wave: plan.wave, way: ways.normal.way, exit: ways.normal.exit },
+      { wave: plan.wave, ...ways.normal },
       { still: matchMedia("(prefers-reduced-motion: reduce)").matches, at: show === "floor" ? rest : undefined },
     ));
 

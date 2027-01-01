@@ -18,10 +18,10 @@ const [lineA, lineB] = [drawLine(routeA, floor)!, drawLine(routeB, floor)!];
 const blockage = placeBlockage(routeA, routeB, floor);
 const [exitA, exitB] = [routeA.destination.id, routeB.destination.id];
 
-const shot: Shot = { wave: spreadWave(floor), way: lineA, exit: exitA };
-const normal: Rest = { way: lineA, exit: exitA, blockage: null, closed: null };
-const blocked: Rest = { way: lineB, exit: exitB, blockage, closed: exitA };
-const noWay: Rest = { way: null, exit: null, blockage: null, closed: null };
+const shot: Shot = { wave: spreadWave(floor), way: lineA, exit: exitA, unusable: [] };
+const normal: Rest = { way: lineA, exit: exitA, blockage: null, closed: null, unusable: [] };
+const blocked: Rest = { way: lineB, exit: exitB, blockage, closed: exitA, unusable: [] };
+const noWay: Rest = { way: null, exit: null, blockage: null, closed: null, unusable: [exitA, exitB] };
 
 /** All numbers of a moment by name, so two can be compared. */
 function numbers(moment: Moment): Record<string, number> {
@@ -33,6 +33,7 @@ function numbers(moment: Moment): Record<string, number> {
     ...Object.fromEntries(moment.blockages.map(({ amount }, i) => [`blockage ${i}`, amount])),
     ...Object.fromEntries(Object.entries(moment.closed).map(([id, value]) => [`closed ${id}`, value])),
     ...Object.fromEntries(Object.entries(moment.light).map(([id, value]) => [`light ${id}`, value])),
+    ...Object.fromEntries(Object.entries(moment.unusable).map(([id, value]) => [`unusable ${id}`, value])),
   };
 }
 
@@ -79,8 +80,8 @@ describe("buildAt", () => {
   });
 
   test("works without a dot, without a way out, and if you're already there", () => {
-    expect(buildAt(SHOT_MS, { wave: null, way: null, exit: null })).toEqual(atRest(noWay));
-    expect(buildAt(SHOT_MS, { ...shot, way: null })).toEqual(atRest({ ...noWay, exit: exitA }));
+    expect(buildAt(SHOT_MS, { wave: null, ...noWay })).toEqual(atRest(noWay));
+    expect(buildAt(SHOT_MS, { ...shot, way: null })).toEqual(atRest({ ...normal, way: null }));
   });
 });
 

@@ -315,7 +315,8 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
       for (const { exit, mesh } of doors) {
         mesh.visible = moment.walls > 0;
         placeDoor(mesh, exit, moment.light[exit.id] ?? 0, look.wallHeight * 0.92 * moment.walls);
-        mesh.material.uniforms.uColor.value.copy(color(look.wayOut)).lerp(color(look.blocked), moment.closed[exit.id] ?? 0);
+        const [unusable, closed] = [moment.unusable[exit.id] ?? 0, moment.closed[exit.id] ?? 0];
+        mesh.material.uniforms.uColor.value.copy(color(look.wayOut)).lerp(color(look.swing ?? look.wall), unusable).lerp(color(look.blocked), closed);
       }
     },
     dispose() {
