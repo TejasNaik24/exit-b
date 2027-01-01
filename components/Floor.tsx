@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoBox, project } from "@/lib/floor/camera";
 import { atDoor, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
 import { type FloorSign, signsOn } from "@/lib/floor/signs";
@@ -59,7 +59,6 @@ export function Floor({
   children, className, onReady, onBuilt, onSays, onTurned,
 }: Props) {
   const theater = useTheater();
-  const isOff = useSyncExternalStore(theater.subscribe, () => theater.state() === "off", () => false);
   const space = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const sizes = useRef(new Map<string, Size>());
@@ -204,24 +203,14 @@ export function Floor({
     };
   }, [plan, view, isTurnable]);
   useEffect(() => {
-    if (canTurn && !isOff) return grip(space.current!, hand.current!, () => stage.current?.wake());
-  }, [plan, view, canTurn, isOff]);
+    if (canTurn) return grip(space.current!, hand.current!, () => stage.current?.wake());
+  }, [plan, view, canTurn]);
   useImperativeHandle(ref, () => ({
     move(to) {
       hand.current?.step(to);
       stage.current?.wake();
     },
   }), []);
-
-  // Without 3D there's nothing to wait for, so the page goes straight on to the words.
-  const goOn = useEffectEvent(() => {
-    tell("ready");
-    if (show !== "photo") tell("built");
-    onSays?.({ isBlocked, noStairs, isClosed: isBlocked && ways.a !== null });
-  });
-  useEffect(() => {
-    if (isOff) goOn();
-  }, [isOff, show, isBlocked, noStairs]);
 
   // A sign is as big as its words and its font, and both can change.
   useLayoutEffect(() => {
@@ -238,7 +227,7 @@ export function Floor({
   }, [signs]);
 
   return (
-    <div ref={space} className={className} tabIndex={canTurn && !isOff ? 0 : undefined}>
+    <div ref={space} className={className} tabIndex={canTurn ? 0 : undefined}>
       <div ref={layer} aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
         {signs.map((sign) => (
           <div key={sign.id} data-sign={sign.id} data-kind={sign.kind} className="absolute left-0 top-0 w-max not-data-up:invisible">

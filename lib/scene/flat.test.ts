@@ -1,0 +1,195 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { project } from "../floor/camera";
+import { INPUTS } from "../floor/testing";
+import type { Camera, Rect, Size, XY } from "../floor/types";
+import { BUILD_MS, buildAt, foldAt, SHOT_MS } from "../motion/build";
+import type { Moment } from "../motion/moment";
+import { planOf } from "../motion/ways";
+import { createFlat } from "./flat";
+import { GREY } from "./look";
+import type { Play, Shot } from "./stage";
+
+// The plan drawn by a pen that only remembers what it was asked to draw, and where.
+
+type Matrix = [number, number, number, number, number, number];
+type Stroke = { what: string; color: string; alpha: number; points: XY[] };
+
+const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix =>
+  [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
+const through = ([a, b, c, d, e, f]: Matrix, x: number, y: number): XY => ({ x: a * x + c * y + e, y: b * x + d * y + f });
+
+function pretendPen() {
+  const drawn: Stroke[] = [];
+  const pictures: { picture: unknown; alpha: number; corners: XY[] }[] = [];
+  let now = { matrix: [1, 0, 0, 1, 0, 0] as Matrix, fillStyle: "", strokeStyle: "", globalAlpha: 1, lineWidth: 1, lineCap: "butt", lineJoin: "miter", globalCompositeOperation: "source-over", imageSmoothingQuality: "low", imageSmoothingEnabled: true };
+  const saved: typeof now[] = [];
+  let path: XY[] = [];
+  const add = (x: number, y: number) => void path.push(through(now.matrix, x, y));
+  const own = {
+    save: () => void saved.push({ ...now }),
+    restore: () => void (now = saved.pop() ?? now),
+    setTransform: (...to: Matrix) => void (now.matrix = to),
+    resetTransform: () => void (now.matrix = [1, 0, 0, 1, 0, 0]),
+    transform: (...by: Matrix) => void (now.matrix = times(now.matrix, by)),
+    translate: (x: number, y: number) => void (now.matrix = times(now.matrix, [1, 0, 0, 1, x, y])),
+    rotate: (by: number) => void (now.matrix = times(now.matrix, [Math.cos(by), Math.sin(by), -Math.sin(by), Math.cos(by), 0, 0])),
+    beginPath: () => void (path = []),
+    moveTo: add, lineTo: add, closePath() {},
+    arc: (x: number, y: number) => add(x, y),
+    rect(x: number, y: number, w: number, h: number) { add(x, y); add(x + w, y + h); },
+    fill: () => void drawn.push({ what: "fill", color: now.fillStyle, alpha: now.globalAlpha, points: path }),
+    stroke: () => void drawn.push({ what: "stroke", color: now.strokeStyle, alpha: now.globalAlpha, points: path }),
+    fillRect(x: number, y: number, w: number, h: number) { drawn.push({ what: now.globalCompositeOperation, color: now.fillStyle, alpha: now.globalAlpha, points: [through(now.matrix, x, y), through(now.matrix, x + w, y + h)] }); },
+    clearRect() { drawn.length = pictures.length = 0; },
+    drawImage(picture: unknown, x: number, y: number, w: number, h: number) { pictures.push({ picture, alpha: now.globalAlpha, corners: [through(now.matrix, x, y), through(now.matrix, x + w, y + h)] }); },
+    canvas: { width: 2000, height: 1200 },
+    clip() {}, setLineDash() {}, putImageData() {},
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) }),
+    createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
+    createLinearGradient: () => ({ addColorStop() {} }),
+  };
+  const pen = new Proxy(own, {
+    get: (_, name) => own[name as keyof typeof own] ?? now[name as keyof typeof now],
+    set: (_, name, value) => Object.assign(now, { [name]: value }) !== null,
+  });
+  return { pen, drawn, pictures };
+}
+
+const screen: Size = { width: 1000, height: 600 };
+const free: Rect = { x: 300, y: 50, width: 650, height: 500 };
+const photo: Rect = { x: 320, y: 90, width: 600, height: 337.5 };
+const view = { turn: 0.4, tilt: 0.9, zoom: 1, focus: { x: 50, y: 30 } };
+const HOTEL = INPUTS.find(({ name }) => name.startsWith("second/01"))!;
+const plan = planOf(HOTEL);
+const normal = { wave: plan.wave, way: plan.ways.normal.way, exit: plan.ways.normal.exit };
+const picture = { width: HOTEL.size.width, height: HOTEL.size.height } as unknown as ImageBitmap;
+const play: Play = { floor: plan.floor, photo: picture, size: HOTEL.size, light: null, wave: plan.wave, look: GREY };
+const shotOf = (moment: Moment, more: Partial<Shot> = {}): Shot => ({ moment, view, home: view, free, photo, ...more });
+
+let pens: ReturnType<typeof pretendPen>[];
+beforeEach(() => {
+  pens = [];
+  vi.stubGlobal("document", {
+    createElement: () => {
+      const made = pretendPen();
+      pens.push(made);
+      return { style: {}, width: 1, height: 1, getContext: () => made.pen, remove() {} };
+    },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+async function open(more: Partial<Play> = {}) {
+  const stage = createFlat({ append() {} } as unknown as HTMLElement);
+  stage.resize(screen, { width: 2000, height: 1200 });
+  const empty = stage.show(shotOf(buildAt(0, normal)));
+  await stage.load({ ...play, ...more });
+  return { stage, empty, ...pens[0] };
+}
+const near = (p: XY, q: XY, within = 0.6) => Math.hypot(p.x - q.x, p.y - q.y) < within;
+/** Where a place of the floor is in real pixels. */
+const pixelOf = (camera: Camera, { x, y }: XY): XY => {
+  const at = project(camera, [x, 0, y], screen)!;
+  return { x: at.x * 2, y: at.y * 2 };
+};
+const colored = (drawn: Stroke[], color: string) => drawn.filter((stroke) => stroke.color === color && stroke.alpha > 0);
+
+test("shows nothing before there's something to show, and after it's cleared", async () => {
+  const { stage, empty } = await open();
+  expect(empty).toBeNull();
+  expect(stage.show(shotOf(buildAt(0, normal)))).not.toBeNull();
+  stage.clear();
+  expect(stage.show(shotOf(buildAt(0, normal)))).toBeNull();
+});
+
+test("starts exactly where the normal picture is", async () => {
+  const { stage, pictures } = await open();
+  stage.show(shotOf(buildAt(0, normal)));
+  const [first, ...others] = pictures.filter(({ alpha }) => alpha > 0);
+  expect(others).toEqual([]);
+  expect(first.picture).toBe(picture);
+  expect(first.alpha).toBe(1);
+  expect(near(first.corners[0], { x: photo.x * 2, y: photo.y * 2 }, 0.01)).toBe(true);
+  expect(near(first.corners[1], { x: (photo.x + photo.width) * 2, y: (photo.y + photo.height) * 2 }, 0.01)).toBe(true);
+});
+
+test("looks from straight above, however someone holds it, and says where everything is", async () => {
+  const { stage, drawn } = await open();
+  const camera = stage.show(shotOf(buildAt(SHOT_MS, normal)))!;
+  camera.back.forEach((value, i) => expect(value).toBeCloseTo([0, 1, 0][i]));
+  const you = pixelOf(camera, plan.floor.start!);
+  expect(colored(drawn, GREY.you).some(({ points }) => near(points[0], you))).toBe(true);
+  expect(you.x / 2).toBeGreaterThan(free.x);
+  expect(you.x / 2).toBeLessThan(free.x + free.width);
+});
+
+test("draws the way from you to the exit, and only as far as it goes", async () => {
+  const { stage, drawn } = await open();
+  const { line } = buildAt(SHOT_MS, normal).ways[0];
+  const ends = (to: number) => {
+    const end = { ...buildAt(SHOT_MS, normal), ways: [{ line, from: 0, to }] };
+    const camera = stage.show(shotOf(end))!;
+    const points = colored(drawn, GREY.wayOut).flatMap((stroke) => stroke.points);
+    return { start: points.some((p) => near(p, pixelOf(camera, line.points[0]))), exit: points.some((p) => near(p, pixelOf(camera, line.points.at(-1)!))) };
+  };
+  expect(ends(1)).toEqual({ start: true, exit: true });
+  expect(ends(0.5)).toEqual({ start: true, exit: false });
+});
+
+test("an exit that is closed isn't the color of the way out anymore", async () => {
+  const { stage, drawn } = await open();
+  const end = buildAt(SHOT_MS, normal);
+  const count = (closed: number) => {
+    stage.show(shotOf({ ...end, ways: [], light: {}, closed: { [plan.ways.normal.exit!]: closed } }));
+    return [colored(drawn, GREY.wayOut).length, colored(drawn, GREY.blocked).length];
+  };
+  const [open_, closed] = [count(0), count(1)];
+  expect(closed[0]).toBe(open_[0] - 1);
+  expect(closed[1]).toBe(open_[1] + 1);
+});
+
+test("something in the way stands where it belongs", async () => {
+  const { stage, drawn } = await open();
+  const end = buildAt(SHOT_MS, normal);
+  const blockage = plan.ways.blocked.blockage!;
+  const camera = stage.show(shotOf({ ...end, blockages: [{ blockage, amount: 1 }] }))!;
+  const points = colored(drawn, GREY.blocked).flatMap((stroke) => stroke.points);
+  expect(points.length).toBeGreaterThan(1);
+  const middle = { x: points.reduce((sum, { x }) => sum + x, 0) / points.length, y: points.reduce((sum, { y }) => sum + y, 0) / points.length };
+  expect(near(middle, pixelOf(camera, blockage.at), 8)).toBe(true);
+});
+
+test("folds back into the same photo, with the way still on it", async () => {
+  const { stage, drawn, pictures } = await open();
+  stage.show(shotOf(foldAt(1, buildAt(SHOT_MS, normal))));
+  const shown = pictures.filter(({ alpha }) => alpha > 0);
+  expect(shown.map(({ picture: one }) => one)).toEqual([picture]);
+  expect(near(shown[0].corners[0], { x: photo.x * 2, y: photo.y * 2 }, 0.01)).toBe(true);
+  expect(colored(drawn, GREY.wayOut).length).toBeGreaterThan(0);
+});
+
+test("the room gets darker, the way doesn't", async () => {
+  const { stage, drawn } = await open();
+  const end = buildAt(SHOT_MS, normal);
+  stage.show(shotOf(end, { dim: 1 }));
+  const dark = drawn.findIndex(({ what }) => what === "source-atop");
+  expect(drawn[dark].alpha).toBeCloseTo(0.6);
+  expect(drawn.slice(0, dark).some(({ color }) => color === GREY.wallTop)).toBe(true);
+  expect(drawn.slice(0, dark).some(({ color }) => color === GREY.wayOut)).toBe(false);
+  expect(drawn.slice(dark).some(({ color }) => color === GREY.wayOut)).toBe(true);
+});
+
+test.each(INPUTS.map((input) => [input.name, input] as const))("draws %s at every moment", async (_, input) => {
+  const { floor, wave, ways } = planOf(input);
+  const look = { ...GREY, swing: "#333333" };
+  const { stage, drawn } = await open({ floor, size: input.size, wave, look });
+  for (const ms of [0, 500, 1000, 1800, BUILD_MS + 600, SHOT_MS]) {
+    const moment = buildAt(ms, { wave, way: ways.normal.way, exit: ways.normal.exit });
+    const { blockage } = ways.blocked;
+    expect(stage.show(shotOf({ ...moment, blockages: blockage && ms === SHOT_MS ? [{ blockage, amount: 0.5 }] : [] }, { step: { from: 1, to: 4, amount: 1 }, flow: 2.5 }))).not.toBeNull();
+    for (const { points, alpha } of drawn) {
+      expect(alpha).toBeGreaterThanOrEqual(0);
+      for (const { x, y } of points) expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+    }
+  }
+});

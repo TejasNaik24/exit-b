@@ -11,7 +11,7 @@ import type { Blockage, Camera, Floor, FloorExit, Line, PaperLight, Rect, Size, 
 import type { Moment } from "../motion/moment";
 import { createDaylight, type Daylight } from "./daylight";
 import { measureEdge } from "./edge";
-import type { Look } from "./look";
+import { type Look, rgbOf } from "./look";
 import { ribbon, type Strip } from "./ribbon";
 import * as shaders from "./shaders";
 
@@ -68,7 +68,7 @@ const EDGE_COLUMNS = 384;
 const OPEN = Math.PI / 2; // How far a door swings open.
 
 /** A color as the chip needs it. The numbers stay what they are in CSS. */
-const color = (hex: string) => new Vector3(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
+const color = (hex: string) => new Vector3(...rgbOf(hex).map((value) => value / 255));
 
 /** A browser can take the graphics chip away, for example while the phone is locked. When it comes back, it has to be drawn again. */
 type Chip = { onLost(): void; onRestored(): void };

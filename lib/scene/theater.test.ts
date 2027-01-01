@@ -15,6 +15,8 @@ function pretendStage() {
 type Chip = { onLost(): void; onRestored(): void };
 
 let stages: (ReturnType<typeof pretendStage> & { chip: Chip })[];
+let flat: ReturnType<typeof pretendStage>;
+const createFlat = vi.fn(() => flat);
 const createStage = vi.fn((_host: HTMLElement, chip: Chip) => {
   const stage = { ...pretendStage(), chip };
   stages.push(stage);
@@ -25,7 +27,9 @@ const host = { getBoundingClientRect: () => ({ width: 800, height: 600 }) } as H
 
 beforeEach(() => {
   stages = [];
+  flat = pretendStage();
   createStage.mockClear();
+  createFlat.mockClear();
   vi.useFakeTimers();
   vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => setTimeout(() => run(performance.now()), 16));
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
@@ -41,7 +45,7 @@ afterEach(() => {
 
 /** Opens a theater with a page that wants to show something. */
 function open(loadStage: () => Promise<typeof file>, canDraw = true) {
-  const theater = createTheater({ loadStage, canDraw: () => canDraw });
+  const theater = createTheater({ loadStage, createFlat, canDraw: () => canDraw });
   const states: string[] = [];
   theater.subscribe(() => states.push(theater.state()));
   const drawn = vi.fn();
@@ -59,13 +63,17 @@ test("loads 3D after the page and draws", async () => {
   expect(theater.state()).toBe("ready");
   expect(stages[0].load).toHaveBeenCalledWith(play);
   expect(drawn).toHaveBeenCalledWith(camera, shot, { width: 800, height: 600 });
+  expect(createFlat).not.toHaveBeenCalled();
 });
 
-test("doesn't even load it where it can't draw", async () => {
+test("draws in 2D where it can't do better, and doesn't even load 3D", async () => {
   const loadStage = vi.fn(async () => file);
-  const { states } = open(loadStage, false);
+  const { states, drawn } = open(loadStage, false);
+  await later(200);
+  expect(flat.load).toHaveBeenCalledWith(play);
+  expect(drawn).toHaveBeenCalledWith(camera, shot, { width: 800, height: 600 });
   await later(20_000);
-  expect(states).toEqual(["off"]);
+  expect(states).toEqual(["flat"]);
   expect(loadStage).not.toHaveBeenCalled();
 });
 
@@ -78,28 +86,31 @@ describe("when 3D doesn't start", () => {
     expect(drawn).toHaveBeenCalled();
   });
 
-  test("goes on without it after the second try, and says so", async () => {
+  test("goes on in 2D after the second try, and says so", async () => {
     const loadStage = vi.fn(async () => Promise.reject(new Error("Failed to load chunk")));
-    const { states } = open(loadStage);
+    const { states, drawn } = open(loadStage);
     await later(3000);
-    expect(states).toEqual(["off"]);
+    expect(states).toEqual(["flat"]);
     expect(loadStage).toHaveBeenCalledTimes(2);
+    expect(drawn).toHaveBeenCalled();
   });
 
   test("the same if the browser gives it no picture", async () => {
     const refusing = { createStage: vi.fn(() => { throw new Error("Error creating WebGL context."); }) };
     const { states } = open(async () => refusing as unknown as typeof file);
     await later(3000);
-    expect(states).toEqual(["off"]);
+    expect(states).toEqual(["flat"]);
   });
 
-  test("goes on without it if the file takes too long, and takes it when it comes", async () => {
+  test("goes on in 2D if the file takes too long, and doesn't change under people's hands when it comes", async () => {
     const { states, drawn } = open(() => new Promise((done) => setTimeout(done, 25_000, file)));
     await later(12_000);
-    expect(states).toEqual(["off"]);
-    await later(15_000);
-    expect(states).toEqual(["off", "ready"]);
+    expect(states).toEqual(["flat"]);
     expect(drawn).toHaveBeenCalled();
+    await later(15_000);
+    expect(states).toEqual(["flat"]);
+    expect(createStage).not.toHaveBeenCalled();
+    expect(flat.dispose).not.toHaveBeenCalled();
   });
 
   test("does nothing anymore once it's closed", async () => {
@@ -145,10 +156,11 @@ describe("when the graphics chip goes away", () => {
     expect(theater.state()).toBe("ready");
   });
 
-  test("goes on without 3D if that doesn't work either", async () => {
+  test("goes on in 2D if that doesn't work either", async () => {
     const { states } = await lose();
     createStage.mockImplementationOnce(() => { throw new Error("no"); }).mockImplementationOnce(() => { throw new Error("no"); });
     await later(8000);
-    expect(states).toEqual(["ready", "off"]);
+    expect(states).toEqual(["ready", "flat"]);
+    expect(flat.load).toHaveBeenCalledWith(play);
   });
 });

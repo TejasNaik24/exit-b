@@ -57,6 +57,9 @@ export const GREY: Look = {
   swing: null,
 };
 
+/** A color of a look as red, green and blue from 0 to 255. */
+export const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
 const USUAL_HALF_WIDTH = 1.9; // The hallway the sizes of a look are made for.
 
 /** The same look with walls and lines that fit the floor's hallways. In a narrow one, a high wall would hide the line. */

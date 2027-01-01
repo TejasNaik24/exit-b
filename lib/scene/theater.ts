@@ -1,5 +1,6 @@
 import type { Camera, Size } from "../floor/types";
 import { type Clock, createClock } from "../motion/clock";
+import { createFlat } from "./flat";
 import { pixelsFor } from "./pixels";
 import { probe } from "./probe";
 import type { createStage, Play, Shot, Stage } from "./stage";
@@ -21,11 +22,8 @@ export type Theater = {
   open(host: HTMLElement): () => void;
   /** Takes the stage. `wake` asks for a new picture, `leave` gives the stage back. */
   perform(act: Act): { wake(): void; leave(): void };
-  /**
-   * off: there's no 3D. This browser can't, the address says ?3d=off, or it didn't come. Then the page goes on without it.
-   * On a slow connection it can still become ready after that.
-   */
-  state(): "waiting" | "ready" | "off";
+  /** flat: there's no 3D. This browser can't, the address says ?3d=off, or it didn't come. Then the floor is a plan, seen from above. */
+  state(): "waiting" | "ready" | "flat";
   subscribe(listener: () => void): () => void;
 };
 
@@ -33,10 +31,10 @@ const PATIENCE = 10_000; // ms. By then the page goes on, with 3D or without.
 const AGAIN = 1500; // ms before the second and last try.
 const GONE = 3000; // ms. The chip mostly comes back in one second. After this we stop waiting for it.
 
-/** For tests: where the stage comes from, and whether this browser can draw. */
-type Parts = { loadStage?: () => Promise<{ createStage: typeof createStage }>; canDraw?: () => boolean };
+/** For tests: where the stages come from, and whether this browser can draw in 3D. */
+type Parts = { loadStage?: () => Promise<{ createStage: typeof createStage }>; createFlat?: (host: HTMLElement) => Stage; canDraw?: () => boolean };
 
-export function createTheater({ loadStage = () => import("./stage"), canDraw = () => probe() === "fine" }: Parts = {}): Theater {
+export function createTheater({ loadStage = () => import("./stage"), createFlat: createPlan = createFlat, canDraw = () => probe() === "fine" }: Parts = {}): Theater {
   const listeners = new Set<() => void>();
   let state: ReturnType<Theater["state"]> = "waiting";
   let act: Act | null = null;
@@ -124,6 +122,16 @@ export function createTheater({ loadStage = () => import("./stage"), canDraw = (
           ticking.wake();
         },
       };
+      const isDone = () => signal.aborted || state === "flat";
+      /** From now on it stays a plan, even if 3D comes later. Nothing should change under people's hands. */
+      function goFlat() {
+        if (isDone()) return;
+        stage?.dispose();
+        stage = createPlan(host);
+        measure();
+        become("flat");
+        void load();
+      }
       /** Puts up a new stage. If the file doesn't come or the browser has no picture for us, it tries once more. */
       async function build(isLast = false): Promise<void> {
         stage?.dispose();
@@ -131,12 +139,12 @@ export function createTheater({ loadStage = () => import("./stage"), canDraw = (
         isLoaded = false;
         try {
           const { createStage } = await loadStage();
-          if (signal.aborted) return;
+          if (isDone()) return;
           stage = createStage(host, chip);
         } catch {
-          if (isLast && !signal.aborted) return become("off");
+          if (isLast) return goFlat();
           await wait(AGAIN);
-          return signal.aborted ? undefined : build(true);
+          return isDone() ? undefined : build(true);
         }
         measure();
         become("ready");
@@ -146,10 +154,12 @@ export function createTheater({ loadStage = () => import("./stage"), canDraw = (
       // First the page, then 3D.
       const start = async () => {
         const wish = new URLSearchParams(location.search).get("3d");
-        if (wish === "off" || (wish !== "on" && !canDraw())) return become("off");
-        const patience = setTimeout(() => signal.aborted || become("off"), PATIENCE);
-        await build();
-        clearTimeout(patience);
+        if (wish === "off" || (wish !== "on" && !canDraw())) goFlat();
+        else {
+          const patience = setTimeout(goFlat, PATIENCE);
+          await build();
+          clearTimeout(patience);
+        }
         if (!signal.aborted) watch();
       };
       const frame = requestAnimationFrame(() => setTimeout(() => signal.aborted || void start()));

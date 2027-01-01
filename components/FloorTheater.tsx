@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, use, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createTheater, type Theater } from "@/lib/scene/theater";
 
 const TheaterContext = createContext<Theater | null>(null);
@@ -16,6 +16,12 @@ export function FloorTheater({ children }: { children: ReactNode }) {
       {children}
     </TheaterContext>
   );
+}
+
+/** Whether the floor is only a plan here, because this browser can't show it in 3D. */
+export function useIsFlat(): boolean {
+  const theater = useTheater();
+  return useSyncExternalStore(theater.subscribe, () => theater.state() === "flat", () => false);
 }
 
 export function useTheater(): Theater {

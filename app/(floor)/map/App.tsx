@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { Floor, type FloorHandle } from "@/components/Floor";
+import { useIsFlat } from "@/components/FloorTheater";
 import { useAddress, useOpenMap, useOpenPhoto, useSession } from "@/components/MapSession";
 import { PhotoBox } from "@/components/PhotoBox";
 import { useArrived } from "@/components/useArrived";
@@ -136,6 +137,7 @@ function Way({ out, openPhoto }: { out: Help; openPhoto(photo: Blob): void }) {
 
 function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map: OpenMap; screen: ReturnType<typeof useFloorScreen>; newMap(): void; reset(): void }) {
   const session = useSession();
+  const isPlan = useIsFlat();
   const { route, says, exits, step, set } = screen;
   const sign = floor!.sign;
   const isLost = floor!.plan.floor.start === null;
@@ -149,6 +151,7 @@ function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map
         </ol>
       ) : <Says {...noWayOut(says)} />}
       <p>{NOTICES.facing}</p>
+      {isPlan && <p>{NOTICES.flat}</p>}
       <button className={button} onClick={() => set({ isBlocked: !screen.isBlocked })}>{screen.isBlocked ? "Back to Exit A" : "What if it's blocked?"}</button>
       <p>{exits.map(({ letter, name, needsStairs, isTaken, isClosed }) => `Exit ${letter}${name ? `, ${name}` : ""}: ${stairsWords(needsStairs)}${isTaken ? " (this one)" : ""}${isClosed ? " closed" : ""}`).join(" / ")}</p>
       <label><input type="checkbox" checked={screen.noStairs} onChange={({ target }) => set({ noStairs: target.checked })} /> No stairs</label>
