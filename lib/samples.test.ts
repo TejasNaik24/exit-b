@@ -1,0 +1,78 @@
+import { existsSync, readFileSync } from "node:fs";
+import sharp from "sharp";
+import { describe, expect, test } from "vitest";
+import { SAMPLES, type SampleId } from "./samples";
+import { findBackup } from "./sign/backup";
+import { reading } from "./sign/fixtures/readings";
+import { findRoute, type Route } from "./sign/route";
+import type { Sign } from "./sign/schema";
+
+const folder = (id: SampleId) => `public/samples/${id}`;
+const sizeOf = (id: SampleId) => SAMPLES.find((sample) => sample.id === id)!.photo;
+const signOf = (id: SampleId): Sign => JSON.parse(readFileSync(`${folder(id)}/reading.json`, "utf8"));
+
+function waysOut(id: SampleId, noStairs = false) {
+  const [sign, size] = [signOf(id), sizeOf(id)];
+  const a = findRoute(sign, size, { noStairs });
+  return { a, b: a && findBackup(sign, size, a, { noStairs }) };
+}
+const turns = (route: Route | null) => route?.steps.map(({ turn }) => turn);
+const exitOf = (id: SampleId, route: Route | null) => signOf(id).nodes.find((node) => node.id === route?.destination.id)!;
+
+describe("the samples", () => {
+  test("hotel: left to the stairs, or right, right, right to the other stairs", () => {
+    const { a, b } = waysOut("hotel");
+    expect(turns(a)).toEqual(["left", "arrive"]);
+    expect(a?.steps[0].doors).toEqual({ left: 6, right: 8 });
+    expect(turns(b)).toEqual(["right", "right", "right", "arrive"]);
+    expect([a, b].map((route) => exitOf("hotel", route).needsStairs)).toEqual([true, true]);
+    expect(waysOut("hotel", true).a).toBeNull();
+  });
+
+  test("apartments: Stair 2, or around to Stair 1", () => {
+    const { a, b } = waysOut("apartments");
+    expect(turns(a)).toEqual(["left", "right", "arrive"]);
+    expect(a?.destination.label).toBe("STAIR 2");
+    expect(turns(b)).toEqual(["right", "around", "arrive"]);
+    expect(b?.destination.label).toBe("STAIR 1");
+    expect(waysOut("apartments", true).a).toBeNull();
+  });
+
+  test("office: both ways are step-free, so no stairs changes nothing", () => {
+    const { a, b } = waysOut("office");
+    expect(turns(a)).toEqual(["right", "right", "arrive"]);
+    expect(turns(b)).toEqual(["left", "left", "arrive"]);
+    expect([a, b].map((route) => exitOf("office", route).needsStairs)).toEqual([false, false]);
+    expect(waysOut("office", true)).toEqual(waysOut("office"));
+  });
+
+  // The bottom of the office photo has a company's logo, so it's cut off and every point moves with it.
+  test("the cropped office gives the same directions as the whole one", () => {
+    const whole = reading("second/12");
+    expect(waysOut("office").a?.text).toBe(findRoute(whole.sign, whole.size)?.text);
+    expect(sizeOf("office")).toMatchObject({ width: 800, height: 416 });
+    for (const { point } of signOf("office").nodes) expect(point[0]).toBeLessThanOrEqual(1000);
+  });
+
+  test.each(SAMPLES)("$name: the pictures are upright, small enough and have no camera data", async ({ id, photo, thumb }) => {
+    for (const [file, size] of [["photo.jpg", photo], ["thumb.jpg", thumb]] as const) {
+      const path = `${folder(id)}/${file}`;
+      expect(size.src).toBe(`/samples/${id}/${file}`);
+      expect(existsSync(path)).toBe(true);
+      const { width, height, orientation, exif } = await sharp(path).metadata();
+      expect({ width, height }).toEqual({ width: size.width, height: size.height });
+      expect({ orientation, exif }).toEqual({ orientation: undefined, exif: undefined });
+    }
+    expect(Math.max(photo.width, photo.height)).toBeLessThanOrEqual(1600);
+  });
+
+  test("are credited with links, and CREDITS.md says what was changed", () => {
+    const credits = readFileSync("CREDITS.md", "utf8");
+    for (const { credit, id } of SAMPLES) {
+      expect(credits).toContain(credit.source);
+      expect(credits).toContain(credit.license.url);
+      expect(credits).toContain(`public/samples/${id}`);
+      expect(credit.changes.length).toBeGreaterThan(10);
+    }
+  });
+});

@@ -11,7 +11,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "models": "tsx scripts/list-models.ts",
     "signs": "tsx scripts/test-signs.ts",
-    "get-signs": "tsx scripts/get-signs.ts"
+    "get-signs": "tsx scripts/get-signs.ts",
+    "samples": "tsx scripts/build-samples.ts"
   },
   "dependencies": {
     "@google/genai": "^3.12.0",
