@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ALL, reading } from "../sign/fixtures/readings";
 import type { Sign } from "../sign/schema";
 import { SIGN_KEYS, SIGN_LISTS, type Piece, type ReadEvent } from "./events";
-import { replay } from "./replay";
+import { nothingYet, take } from "./found";
+import { readingAt, replay, timetable } from "./replay";
 import { ASSUMED_RHYTHM } from "./rhythm";
 
 beforeEach(() => void vi.useFakeTimers());
@@ -127,5 +128,28 @@ describe("replay", () => {
     for await (const { type } of events) types.push(type); // No timer is left to run, so a wait would hang here.
     expect(types[0]).toBe("thinking");
     expect(types.at(-1)).toBe("done");
+  });
+});
+
+describe("readingAt", () => {
+  const plan = timetable(sign);
+
+  test("knows what has been found at any time, and forgets it again when time goes back", () => {
+    expect(readingAt(plan, 50, -1)).toEqual(nothingYet);
+    expect(readingAt(plan, 50, 20_000)).toMatchObject({ step: "thinking", parts: [] });
+    const [early, late] = [readingAt(plan, 50, 42_000), readingAt(plan, 50, 48_000)];
+    expect(early.step).toBe("finding");
+    expect(late.parts.length).toBeGreaterThan(early.parts.length);
+    expect(late.parts.slice(0, early.parts.length).map(({ key }) => key)).toEqual(early.parts.map(({ key }) => key));
+    expect(readingAt(plan, 50, 42_000)).toEqual(early);
+    expect(readingAt(plan, 50, 50_000)).toMatchObject({ step: "done", sign });
+  });
+
+  test("is the same as what a page sees that listens the whole time", async () => {
+    let seen = nothingYet;
+    for (const { at, event } of await play(sign, 50)) seen = take(seen, event, at * 1000);
+    const known = readingAt(plan, 50, Infinity);
+    expect(known.parts.map(({ key }) => key)).toEqual(seen.parts.map(({ key }) => key));
+    known.parts.forEach(({ at }, i) => expect(Math.abs(at - seen.parts[i].at)).toBeLessThan(60));
   });
 });

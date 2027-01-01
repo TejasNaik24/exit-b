@@ -1,5 +1,7 @@
-import { distance, mix } from "./geometry";
+import { distance, fromLine, mix } from "./geometry";
 import type { Floor, Wave, XY } from "./types";
+
+const BESIDE = 5; // Floor units. A door is never further than this from the middle of its hallway.
 
 /** Runs from you through every hallway at once. null without a dot. */
 export function spreadWave({ start, entry, hallways, exits }: Floor): Wave | null {
@@ -66,4 +68,15 @@ export function spreadWave({ start, entry, hallways, exits }: Floor): Wave | nul
     hallways: pieces,
     exits: Object.fromEntries(toExit),
   };
+}
+
+/** When the wave passes a door or anything else beside a hallway. null if it never does. */
+export function reachedAt({ hallways }: Wave, place: XY): number | null {
+  let [nearest, at]: [number, number | null] = [BESIDE, null];
+  for (const { a, b, atA } of hallways) {
+    const along = Math.min(distance(a, b), Math.max(0, fromLine(place, { a, b }).along));
+    const away = distance(place, mix(a, b, along / distance(a, b)));
+    if (away < nearest) [nearest, at] = [away, atA + along];
+  }
+  return at;
 }

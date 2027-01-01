@@ -1,6 +1,6 @@
 import { buildAt, foldAt, SHOT_MS, type Shot } from "./build";
 import { part, soft } from "./ease";
-import { atRest, type Rest, settleAt, settleMs } from "./flip";
+import { atRest, type Rest, settleAt, settleMs, wordsChangeMs } from "./flip";
 import type { Moment } from "./moment";
 
 // Decides what the floor shows, and when. It counts its own time, so while nobody is looking, nothing goes on.
@@ -12,6 +12,10 @@ export type Frame = {
   step: { from: number; to: number; amount: number } | null;
   /** How far the pattern on the lines has moved, in floor units. */
   flow: number;
+  /** What the words should be about. They change a moment after the button is pressed, once you have seen why. */
+  says: Rest;
+  /** The shot is over, and the floor stands. */
+  isBuilt: boolean;
   /** Whether another picture is needed after this one. */
   isMoving: boolean;
 };
@@ -51,11 +55,14 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
   let state: "photo" | "shot" | "floor" = at ? "floor" : "photo";
   let to: Rest = at ?? { way: shot.way, exit: shot.exit, blockage: null, closed: null };
   let from: Moment = atRest(to);
+  let said = to;
   let range: [number, number] = [0, 0];
   const folded = slider(still ? 0 : FOLD_MS);
   const lit = slider(still ? 0 : LIGHT_MS);
 
+  const says = () => (state === "floor" && now - began < wordsChangeMs(from, to) ? said : to);
   const settle = (rest: Rest) => {
+    said = still ? rest : says();
     from = still ? atRest(rest) : state === "floor" ? settleAt(from, to, now - began) : atRest(to);
     [to, state, began, touched] = [rest, "floor", now, now];
   };
@@ -73,11 +80,13 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
       if (!isSame(rest, to)) settle(rest);
     },
     fold(isPhoto) {
+      if (isPhoto === folded.isOn()) return;
       if (state !== "floor") settle(to);
       folded.to(Number(isPhoto));
       touched = now;
     },
     light(step) {
+      if (!step && !lit.isOn()) return;
       if (step) range = step;
       lit.to(Number(step !== null));
       touched = now;
@@ -96,6 +105,8 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
         moment,
         step: amount > 0 ? { from: range[0], to: range[1], amount } : null,
         flow,
+        says: says(),
+        isBuilt: state === "floor" || (state === "shot" && ms >= SHOT_MS),
         isMoving: !still && (isBusy || speed > 0),
       };
     },
@@ -116,6 +127,7 @@ function slider(ms: number) {
       if (ms > 0) value = goal > value ? Math.min(goal, value + passed / ms) : Math.max(goal, value - passed / ms);
       return value;
     },
+    isOn: () => goal === 1,
     isMoving: () => value !== goal,
   };
 }

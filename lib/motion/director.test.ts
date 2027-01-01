@@ -4,7 +4,7 @@ import { spreadWave } from "../floor/wave";
 import { ALL, reading } from "../sign/fixtures/readings";
 import { buildAt, foldAt, SHOT_MS, type Shot } from "./build";
 import { createDirector, type Director } from "./director";
-import { atRest, settleMs } from "./flip";
+import { atRest, settleMs, wordsChangeMs } from "./flip";
 import { waysOut } from "./ways";
 
 const { sign, size } = reading("second/01");
@@ -60,6 +60,8 @@ describe("createDirector", () => {
     pass(director, 500);
     director.build();
     director.go({ ...normal });
+    director.fold(false);
+    director.light(null);
     expect(pass(director, 500).moment).toEqual(buildAt(1000, shot));
     const done = createDirector(shot, { at: normal });
     done.build();
@@ -95,6 +97,33 @@ describe("createDirector", () => {
     director.go(blocked);
     expect(director.next(0).moment).toEqual(atRest(normal));
     expect(pass(director, 2000).moment).toEqual(atRest(blocked));
+  });
+
+  test("the words change once the new line is on its way, not when the button is pressed", () => {
+    const director = createDirector(shot, { at: normal });
+    director.go(blocked);
+    const change = wordsChangeMs(atRest(normal), blocked);
+    expect(pass(director, change - 20).says).toBe(normal);
+    expect(pass(director, 40).says).toBe(blocked);
+  });
+
+  test("pressed again before the words have changed, they never do", () => {
+    const director = createDirector(shot, { at: normal });
+    director.go(blocked);
+    expect(pass(director, 300).says).toBe(normal);
+    director.go(normal);
+    for (let ms = 0; ms < 2000; ms += 100) expect(pass(director, 100).says).toBe(normal);
+  });
+
+  test("says when the shot is over", () => {
+    const director = createDirector(shot);
+    expect(pass(director, 100).isBuilt).toBe(false);
+    director.build();
+    expect(pass(director, SHOT_MS - 100).isBuilt).toBe(false);
+    expect(pass(director, 200).isBuilt).toBe(true);
+    const skipped = createDirector(shot);
+    skipped.skip();
+    expect(skipped.next(0).isBuilt).toBe(true);
   });
 
   test("folds into the photo and back, and can turn around halfway", () => {
@@ -138,13 +167,22 @@ describe("createDirector", () => {
     expect(pass(director, 3000)).toMatchObject({ isMoving: true });
   });
 
+  test("told again that no step is lit, the resting line stays at rest", () => {
+    const director = createDirector(shot, { at: normal });
+    expect(pass(director, 11_000).isMoving).toBe(false);
+    director.light(null);
+    director.fold(false);
+    expect(director.next(0).isMoving).toBe(false);
+  });
+
   test("with reduced motion everything is at its end right away, and nothing moves", () => {
     const director = createDirector(shot, { still: true });
     director.build();
-    expect(director.next(0)).toEqual({ moment: atRest(normal), step: null, flow: 0, isMoving: false });
+    const still = { flow: 0, isBuilt: true, isMoving: false };
+    expect(director.next(0)).toEqual({ moment: atRest(normal), step: null, says: normal, ...still });
     director.go(blocked);
     director.light([0, 5]);
-    expect(director.next(0)).toEqual({ moment: atRest(blocked), step: { from: 0, to: 5, amount: 1 }, flow: 0, isMoving: false });
+    expect(director.next(0)).toEqual({ moment: atRest(blocked), step: { from: 0, to: 5, amount: 1 }, says: blocked, ...still });
     director.fold(true);
     expect(director.next(0).moment).toEqual(foldAt(1, atRest(blocked)));
   });

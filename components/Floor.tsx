@@ -1,0 +1,200 @@
+"use client";
+
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { photoBox, project } from "@/lib/floor/camera";
+import { atDoor, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
+import { type FloorSign, signsOn } from "@/lib/floor/signs";
+import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
+import { reachedAt } from "@/lib/floor/wave";
+import { createDirector, type Director, type Frame } from "@/lib/motion/director";
+import type { Plan } from "@/lib/motion/ways";
+import { fitLook, type Look } from "@/lib/scene/look";
+import { useTheater } from "./FloorTheater";
+
+/** Which of the four answers: the way out or the other one, with stairs or without. */
+export type Wish = { isBlocked: boolean; noStairs: boolean };
+
+type Props = Partial<Wish> & {
+  /** For another map, give the component another `key`. */
+  plan: Plan;
+  photo: ImageBitmap | HTMLImageElement;
+  light: PaperLight | null;
+  look: Look;
+  /** photo: the picture lies flat, exactly where the normal one is. build: from there to the floor, in one shot. */
+  show?: "photo" | "build" | "floor";
+  /** The normal picture on the page. Without it, the photo is as big as the floor's own space allows. */
+  photoAt?: Element | null;
+  /** Folds the floor back into the photo. */
+  isFlat?: boolean;
+  /** The step of the directions that is lit. */
+  step?: number | null;
+  view?: Partial<View>;
+  /** What a sign on the floor looks like. */
+  children: (sign: FloorSign) => ReactNode;
+  /** The signs stay inside this element, and the building inside its padding. */
+  className?: string;
+  /** It's drawn for the first time. Now the normal picture can go. */
+  onReady?: () => void;
+  onBuilt?: () => void;
+  /** What the words should be about. That changes a moment after the button, once you have seen why. */
+  onSays?: (wish: Wish) => void;
+};
+
+const HOME: View = { turn: 0, tilt: 0.58, zoom: 1, focus: { x: 50, y: 30 } };
+const DOT = 26; // Pixels around where you stand that no sign may cover.
+
+/** The floor in 3D, as big as its space, with its signs. */
+export function Floor({
+  plan, photo, light, look, show = "floor", photoAt, isBlocked = false, noStairs = false, isFlat = false, step = null, view,
+  children, className, onReady, onBuilt, onSays,
+}: Props) {
+  const theater = useTheater();
+  const space = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const sizes = useRef(new Map<string, Size>());
+  const stage = useRef<{ director: Director; wake(): void } | null>(null);
+  const [says, setSays] = useState({ isBlocked, noStairs, isClosed: isBlocked });
+
+  const ways = noStairs ? plan.stepFree : plan.ways;
+  const rest = isBlocked ? ways.blocked : ways.normal;
+  const fitted = useMemo(() => fitLook(look, plan.floor.halfWidth), [look, plan]);
+  const signs = useMemo(() => signsOn(plan, says.noStairs ? plan.stepFree : plan.ways, says.isClosed), [plan, says]);
+  /** When the wave gets to each sign. Before that, it isn't up yet. */
+  const upAt = useMemo(() => {
+    const at = ({ id, kind, at: place }: FloorSign) => (kind === "you" ? 0 : plan.wave && (plan.wave.exits[id] ?? reachedAt(plan.wave, place)));
+    return new Map(signs.map((sign) => [sign.id, at(sign) ?? Infinity]));
+  }, [plan, signs]);
+
+  const start = useEffectEvent(() =>
+    createDirector(
+      { wave: plan.wave, way: ways.normal.way, exit: ways.normal.exit },
+      { still: matchMedia("(prefers-reduced-motion: reduce)").matches, at: show === "floor" ? rest : undefined },
+    ));
+
+  const aim = useEffectEvent(() => {
+    const { free } = spacesOf(space.current!);
+    const home: View = { ...HOME, focus: plan.floor.start ?? HOME.focus, ...view, zoom: 1 };
+    return { free, photo: photoAt ? rectOf(photoAt) : photoBox(plan.size, free), home, view: { ...home, zoom: view?.zoom ?? 1 } };
+  });
+
+  /** Puts every sign next to its place. They stand once the walls do, and the wave has come by. */
+  const putUp = useEffectEvent((camera: Camera, screen: Size, { moment, isBuilt }: Frame, before: Placed[]): Placed[] => {
+    const { start: you, doors } = plan.floor;
+    const on = ({ x, y }: XY, height = 0) => project(camera, [x, height, y], screen);
+    const standing = moment.walls < 1 ? [] : signs.filter(({ id }) => sizes.current.has(id) && (isBuilt || moment.wave >= upAt.get(id)!));
+    const labels = standing.map(({ id, kind, letter, at, door }): Label => ({
+      id,
+      size: sizes.current.get(id)!,
+      must: kind === "you" || letter !== null,
+      ...(door === null ? { at: on(at, kind === "you" ? 0 : fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
+    }));
+    const dot = you && on(you);
+    const placed = placeLabels(labels, {
+      free: spacesOf(space.current!).all,
+      keepClear: dot ? [{ x: dot.x - DOT / 2, y: dot.y - DOT / 2, width: DOT, height: DOT }] : [],
+      lines: moment.ways.map(({ line }) => line.points.flatMap((point) => on(point) ?? [])),
+      before,
+    });
+    for (const element of layer.current!.children as HTMLCollectionOf<HTMLElement>) {
+      const i = labels.findIndex(({ id }) => id === element.dataset.sign);
+      const isUp = i >= 0 && placed[i].spot !== null;
+      element.toggleAttribute("data-up", isUp);
+      if (!isUp) continue;
+      const [x, y] = [Math.round(placed[i].x), Math.round(placed[i].y)];
+      element.style.transform = `translate(${x}px, ${y}px)`;
+      // From the sign's corner to the place it's about, for a design that draws a pole.
+      element.style.setProperty("--to-x", `${labels[i].at!.x - x}px`);
+      element.style.setProperty("--to-y", `${labels[i].at!.y - y}px`);
+    }
+    return placed;
+  });
+
+  const listen = useEffectEvent(({ moment, says: about }: Frame) => {
+    const found = [plan.ways, plan.stepFree].find(({ normal, blocked }) => about === normal || about === blocked);
+    const wish: Wish = found ? { isBlocked: about === found.blocked, noStairs: found === plan.stepFree } : says;
+    const exit = (wish.noStairs ? plan.stepFree : plan.ways).a?.destination.id;
+    const isClosed = exit !== undefined && (moment.closed[exit] ?? 0) > 0.5;
+    const isNew = wish.isBlocked !== says.isBlocked || wish.noStairs !== says.noStairs;
+    if (isNew) onSays?.({ isBlocked: wish.isBlocked, noStairs: wish.noStairs });
+    if (isNew || isClosed !== says.isClosed) setSays({ isBlocked: wish.isBlocked, noStairs: wish.noStairs, isClosed });
+  });
+
+  const tell = useEffectEvent((news: "ready" | "built") => (news === "ready" ? onReady : onBuilt)?.());
+
+  useEffect(() => {
+    const director = start();
+    let frame = director.next(0);
+    let before: Placed[] = [];
+    const told = { ready: false, built: false };
+    const { wake, leave } = theater.perform({
+      play: { floor: plan.floor, photo, size: plan.size, light, wave: plan.wave, look: fitted },
+      direct(_, passed) {
+        frame = director.next(passed);
+        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, ...aim(), again: frame.isMoving };
+      },
+      drawn(camera, _, screen) {
+        before = putUp(camera, screen, frame, before);
+        listen(frame);
+        if (!told.ready) tell("ready");
+        if (!told.built && frame.isBuilt) tell("built");
+        told.ready = true;
+        told.built = frame.isBuilt;
+      },
+    });
+    stage.current = { director, wake };
+    return () => {
+      stage.current = null;
+      leave();
+    };
+  }, [theater, plan, photo, light, fitted]);
+
+  useEffect(() => {
+    const { director, wake } = stage.current!;
+    if (show === "build") director.build();
+    if (show === "floor") director.skip();
+    director.go(rest);
+    director.fold(isFlat);
+    director.light((step !== null && rest.way?.stretches[step]) || null);
+    wake();
+  }, [theater, plan, photo, light, fitted, show, rest, isFlat, step, view]);
+
+  // A sign is as big as its words and its font, and both can change.
+  useLayoutEffect(() => {
+    const known = sizes.current;
+    const watcher = new ResizeObserver((entries) => {
+      for (const { target, borderBoxSize: [box] } of entries) {
+        const { sign } = (target as HTMLElement).dataset;
+        if (sign) known.set(sign, { width: box.inlineSize, height: box.blockSize });
+      }
+      stage.current?.wake();
+    });
+    for (const element of [space.current!, ...layer.current!.children]) watcher.observe(element);
+    return () => watcher.disconnect();
+  }, [signs]);
+
+  return (
+    <div ref={space} className={className}>
+      <div ref={layer} aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
+        {signs.map((sign) => (
+          <div key={sign.id} data-sign={sign.id} data-kind={sign.kind} className="absolute left-0 top-0 w-max not-data-up:invisible">
+            {children(sign)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A plain object, because the browser's own rectangle loses its numbers when it's copied. */
+function rectOf(element: Element): Rect {
+  const { x, y, width, height } = element.getBoundingClientRect();
+  return { x, y, width, height };
+}
+
+/** The whole element, and what's inside its padding. */
+function spacesOf(element: HTMLElement): { all: Rect; free: Rect } {
+  const all = rectOf(element);
+  const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(element);
+  const [top, right, bottom, left] = [paddingTop, paddingRight, paddingBottom, paddingLeft].map(parseFloat);
+  return { all, free: { x: all.x + left, y: all.y + top, width: all.width - left - right, height: all.height - top - bottom } };
+}

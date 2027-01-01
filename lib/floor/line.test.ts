@@ -8,7 +8,7 @@ import { distance } from "./geometry";
 import { alongLine, drawLine } from "./line";
 import { gapBetween, INPUTS, isClear, signWith, SIZE } from "./testing";
 import type { Floor, Line } from "./types";
-import { spreadWave } from "./wave";
+import { reachedAt, spreadWave } from "./wave";
 
 const all = INPUTS.map(({ name, sign, size, picture }) => {
   const floor = buildFloor(sign, size, picture);
@@ -138,6 +138,26 @@ describe("spreadWave", () => {
     const { hallways, reach } = spreadWave(floor)!;
     for (const { a, b, atA, atB } of hallways) expect(atB - atA).toBeCloseTo(distance(a, b));
     expect(Math.max(...hallways.map(({ atB }) => atB))).toBeLessThanOrEqual(reach + 1e-9);
+  });
+
+  test("passes the doors on the way one after another", () => {
+    const { sign, size, picture } = INPUTS.find(({ name }) => name === "sample/hotel")!;
+    const floor = buildFloor(sign, size, picture);
+    const wave = spreadWave(floor)!;
+    const at = (label: string) => reachedAt(wave, floor.doors[sign.doors.findIndex((door) => door.label === label)].at)!;
+    // Left of you, then right of you and around the corner.
+    for (const passed of [["316", "312", "306", "302"], ["320", "326", "332", "336"]]) {
+      const times = passed.map(at);
+      expect(times).toEqual([...times].sort((p, q) => p - q));
+      expect(times[0]).toBeGreaterThan(0);
+      expect(times.at(-1)).toBeLessThan(wave.reach);
+    }
+  });
+
+  test("never gets to a door on a hallway that hangs on nothing", () => {
+    const wave = { reach: 10, exits: {}, hallways: [{ a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, atA: 0, atB: 10 }] };
+    expect(reachedAt(wave, { x: 4, y: 1 })).toBeCloseTo(4);
+    expect(reachedAt(wave, { x: 40, y: 30 })).toBeNull();
   });
 
   test("is nothing without a dot", () => {
