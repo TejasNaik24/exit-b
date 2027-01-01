@@ -27,8 +27,8 @@ export function directionsAloud(directions: Directions | null, wish: Wish): stri
   return [lead, steps.length > 1 && NOTICES.facing, ...steps.map(stepAloud)].filter(Boolean).join(" ");
 }
 
-/** "Go left. Pass 6 doors on your left." */
-export const stepAloud = ({ big, more }: Pick<Directions["steps"][number], "big" | "more">) => `${big}. ${more}`.trim();
+/** "Turn right after 320. Pass 5 doors on your left." */
+export const stepAloud = ({ big, after, more }: Pick<Directions["steps"][number], "big" | "after" | "more">) => `${[big, after].filter(Boolean).join(" ")}. ${more}`.trim();
 
 const both = ({ title, text }: Message) => `${title} ${text}`;
 

@@ -1,15 +1,16 @@
-import { BARRIER } from "../floor/blockage";
+import { BARRIER, barrierLength } from "../floor/blockage";
 import { between, cornersOf, edgesOf, fitCamera, project } from "../floor/camera";
 import { distance, mix } from "../floor/geometry";
 import { hallsOf } from "../floor/hall";
 import { lightFrom } from "../floor/light";
 import { alongLine } from "../floor/line";
 import { layFlat, move, toFlat } from "../floor/straighten";
+import { stepsOf } from "../floor/stairs";
 import { swingOf, swingOut } from "../floor/swing";
 import type { Camera, Line, Size, XY, XYZ } from "../floor/types";
 import { part, soft } from "../motion/ease";
 import { baseline, fontIsThere } from "./letters";
-import { type Look, rgbOf } from "./look";
+import { ARROW, EDGE, type Look, MARK, rgbOf, STEP, THIN } from "./look";
 import { printOf } from "./print";
 import type { Play, Shot, Stage } from "./stage";
 
@@ -97,6 +98,7 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
   const print = look.print > 0 ? printed(photo, size, light, floor.straight, look, Math.min(SHARPEST, 1 / lying[0])) : null;
   const halls = look.hall ? hallsOf(floor) : [];
   const swings = look.swing === null ? [] : floor.doors.map((door) => swingOf(door, floor.walls));
+  const steps = look.stairs ? floor.exits.flatMap((exit) => stepsOf(exit, floor)) : [];
   const doors = floor.exits.filter(({ isWayOut }) => isWayOut).map((exit) => ({ exit, swing: swingOut(exit) }));
   const shadow = look.wallHeight / Math.tan(look.sunHeight);
 
@@ -205,6 +207,10 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
           stroke(look.swing, 1.75 * one, open);
         }
       }
+      if (look.stairs && open > 0) for (const { a, b } of steps) {
+        trace([a, b]);
+        stroke(look.stairs, STEP * one, open);
+      }
 
       if (dim > 0) alone(() => {
         pen.resetTransform();
@@ -220,7 +226,7 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
           const front = mix(a, b, (moment.wave - atA) / (atB - atA));
           const back = mix(a, b, (moment.wave - 12 - atA) / (atB - atA));
           const glow = pen.createLinearGradient(front.x, front.y, back.x, back.y);
-          const color = rgbOf(look.wayOut).join(" ");
+          const color = rgbOf(look.wave ?? look.found).join(" ");
           for (const behind of [0, 2, 5, 12]) glow.addColorStop(behind / 12, `rgb(${color} / ${0.16 + 0.6 * Math.exp(-behind * 0.35)})`);
           trace([a, mix(a, b, Math.min(1, (moment.wave - atA) / (atB - atA)))]);
           pen.globalAlpha = moment.glow;
@@ -243,36 +249,36 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
 
       for (const { line, from, to } of moment.ways) {
         const points = line.points.map((point, i) => slide(line.seen[i], point));
-        drawWay(pen, { ...line, points }, [from * line.length, to * line.length], look, Math.max(look.lineWidth, LEAST.way * one), step, flow);
+        drawWay(pen, { ...line, points }, [from * line.length, to * line.length], look, one, step, flow);
       }
 
       for (const { blockage, amount } of moment.blockages) {
-        const [long, wide] = [BARRIER.zone * amount, 2 * floor.halfWidth - look.wallWidth];
+        const [long, hall, across] = [BARRIER.zone * amount, 2 * floor.halfWidth - look.wallWidth, barrierLength(blockage, floor.halfWidth, look.wallWidth)];
         if (amount <= 0 || moment.walls <= 0) continue;
         alone(() => {
           pen.translate(blockage.at.x, blockage.at.y);
           pen.rotate(blockage.angle);
-          const box = (length: number, color: string) => {
+          const box = (length: number, wide: number, color: string) => {
             pen.beginPath();
             pen.rect(-length / 2, -wide / 2, length, wide);
             fill(color);
           };
           // Stripes on the floor to both sides, and the barrier itself across the hallway.
           alone(() => {
-            box(long, "#ffffff");
+            box(long, hall, "#ffffff");
             pen.clip();
             pen.beginPath();
-            for (let x = -long - wide; x < long + wide; x += STRIPE) {
-              pen.moveTo(x, wide / 2);
-              pen.lineTo(x + STRIPE / 2, wide / 2);
-              pen.lineTo(x + STRIPE / 2 + wide, -wide / 2);
-              pen.lineTo(x + wide, -wide / 2);
+            for (let x = -long - hall; x < long + hall; x += STRIPE) {
+              pen.moveTo(x, hall / 2);
+              pen.lineTo(x + STRIPE / 2, hall / 2);
+              pen.lineTo(x + STRIPE / 2 + hall, -hall / 2);
+              pen.lineTo(x + hall, -hall / 2);
               pen.closePath();
             }
             fill(look.blocked);
           });
-          box((BARRIER.thick + 0.6) * amount, "#ffffff");
-          box(BARRIER.thick * amount, look.blocked);
+          box((BARRIER.thick + 0.6) * amount, across + 0.6, "#ffffff");
+          box(BARRIER.thick * amount, across, look.blocked);
         });
       }
 
@@ -286,29 +292,32 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
         const hinge = swing.leaf[0];
         const angle = exit.angle - Math.PI / 2 + (lights * Math.PI) / 2;
         trace([hinge, { x: hinge.x + Math.cos(angle) * exit.width, y: hinge.y + Math.sin(angle) * exit.width }]);
-        stroke(blend(blend(look.wayOut, look.swing ?? look.wall, unusable), look.blocked, closed), Math.max(0.5, LEAST.door * one), moment.walls);
+        stroke(blend(blend(look.wayOut, look.swing ?? look.wall, unusable), look.closed ?? look.blocked, closed), Math.max(0.5, LEAST.door * one), moment.walls);
       }
 
-      const dot = (at: XY, color: string, radius: number, alpha: number) => {
+      const put = (at: XY, color: string, half: number, alpha: number, isSquare = false) => {
         for (const [share, tint] of [[1, "#ffffff"], [0.66, color]] as const) {
           pen.beginPath();
-          pen.arc(at.x, at.y, radius * share, 0, 2 * Math.PI);
+          if (isSquare) pen.rect(at.x - half * share, at.y - half * share, 2 * half * share, 2 * half * share);
+          else pen.arc(at.x, at.y, half * share, 0, 2 * Math.PI);
           fill(tint, alpha);
         }
       };
       if (moment.drawn > 0) {
-        floor.doors.forEach(({ at }, i) => dot(slide(seen.doors[i], at), look.found, 3.5 * one, moment.drawn));
-        floor.exits.forEach(({ place, isWayOut }, i) => dot(slide(seen.exits[i], place), isWayOut ? look.wayOut : look.found, (isWayOut ? 7 : 3.5) * one, moment.drawn));
+        floor.doors.forEach(({ at }, i) => put(slide(seen.doors[i], at), look.found, MARK.other * one, moment.drawn));
+        floor.exits.forEach(({ place, isWayOut }, i) => put(slide(seen.exits[i], place), isWayOut ? look.wayOut : look.found, (isWayOut ? MARK.exit : MARK.other) * one, moment.drawn, isWayOut));
       }
       const you = floor.start && seen.start ? slide(seen.start, floor.start) : mark;
-      if (moment.you > 0 && you) dot(you, look.you, Math.max(0.9, LEAST.you * one), moment.you);
+      if (moment.you > 0 && you) put(you, look.you, Math.max(0.9, LEAST.you * one), moment.you);
     },
   };
 }
 
 /** The line to an exit. It's round at the start and has a tip at the end, and arrows run along it. */
-function drawWay(pen: CanvasRenderingContext2D, line: Line, [from, to]: [number, number], look: Look, width: number, step: Shot["step"], flow: number) {
-  const half = width / 2;
+function drawWay(pen: CanvasRenderingContext2D, line: Line, [from, to]: [number, number], look: Look, one: number, step: Shot["step"], flow: number) {
+  const wide = Math.max(look.lineWidth, LEAST.way * one) / 2;
+  const amount = step?.amount ?? 0;
+  const thin = wide * (1 + (THIN - 1) * amount);
   if (to - from < 0.01) return;
   const pass = (start: number, end: number) => {
     pen.beginPath();
@@ -327,13 +336,16 @@ function drawWay(pen: CanvasRenderingContext2D, line: Line, [from, to]: [number,
     pen.closePath();
     pen.fill();
   };
-  const tip = Math.max(from, to - half);
-
-  const draw = (color: string, start: number, end: number) => {
-    Object.assign(pen, { strokeStyle: color, fillStyle: color, lineWidth: width, lineCap: "butt", globalAlpha: 1 });
+  /** A piece of it, and its tip if that's where it ends. */
+  const draw = (color: string, half: number, start: number, until: number, edge = 0) => {
+    const side = half + edge;
+    const tip = Math.max(from, to - half);
+    const end = Math.min(until, tip);
+    if (end <= start) return;
+    Object.assign(pen, { strokeStyle: color, fillStyle: color, lineWidth: 2 * side, lineCap: "butt", globalAlpha: 1 });
     // From a room to the hallway it's dotted, because there's no hallway.
     if (start < line.room) {
-      pen.setLineDash([1.65 * half, 1.35 * half]);
+      pen.setLineDash([1.65 * wide, 1.35 * wide]);
       pass(start, Math.min(end, line.room));
       pen.setLineDash([]);
     }
@@ -341,22 +353,28 @@ function drawWay(pen: CanvasRenderingContext2D, line: Line, [from, to]: [number,
     if (start <= from) {
       const { x, y } = alongLine(line, from).at;
       pen.beginPath();
-      pen.arc(x, y, half, 0, 2 * Math.PI);
+      pen.arc(x, y, side, 0, 2 * Math.PI);
       pen.fill();
     }
-    if (end >= tip) shape(beside(tip, -half), { ...alongLine(line, to).at }, beside(tip, half));
+    if (end >= tip) {
+      const { at: { x, y }, angle } = alongLine(line, to);
+      const further = Math.SQRT2 * edge;
+      shape(beside(tip, -side), { x: x + Math.cos(angle) * further, y: y + Math.sin(angle) * further }, beside(tip, side));
+    }
   };
-  const amount = step?.amount ?? 0;
-  draw(blend(look.wayOut, "#bfbfbf", 0.6 * amount), from, tip);
-  const [first, last] = step && amount > 0 ? [Math.max(from, step.from), Math.min(tip, step.to)] : [from, tip];
-  if (amount > 0 && last > first) draw(look.wayOut, first, last);
+  // While one step stands out, the rest is thin and has no arrows.
+  const [first, last] = step && amount > 0 ? [Math.max(from, step.from), Math.min(to, step.to)] : [from, to];
+  for (const [color, edge] of look.lineEdge ? [[look.lineEdge, EDGE * one], [look.wayOut, 0]] as const : [[look.wayOut, 0]] as const) {
+    draw(color, thin, from, to, edge);
+    if (amount > 0) draw(color, wide, first, last, edge);
+  }
 
   pen.fillStyle = "#ffffff";
   const long = ARROWS * 0.17;
-  for (let at = ARROWS * Math.ceil((from + long + half - flow) / ARROWS) + flow; at < tip; at += ARROWS) {
-    if (at - long - half < line.room) continue;
-    pen.globalAlpha = at > first && at <= last + half ? 0.55 : 0.55 * (1 - 0.6 * amount);
-    shape(beside(at - half, -half), beside(at, 0), beside(at - half, half), beside(at - half - long, half), beside(at - long, 0), beside(at - half - long, -half));
+  for (let at = ARROWS * Math.ceil((from + long + wide - flow) / ARROWS) + flow; at < to - wide; at += ARROWS) {
+    if (at - long - wide < line.room) continue;
+    pen.globalAlpha = at > first && at <= last + wide ? ARROW : ARROW * (1 - amount);
+    if (pen.globalAlpha > 0) shape(beside(at - wide, -wide), beside(at, 0), beside(at - wide, wide), beside(at - wide - long, wide), beside(at - long, 0), beside(at - wide - long, -wide));
   }
 }
 

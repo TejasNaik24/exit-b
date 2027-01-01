@@ -18,6 +18,7 @@ export type Hand = {
   step(to: HandStep): void;
   isDragging(): boolean;
   isHome(): boolean;
+  view(): View;
   /** One more picture. `passed` is the time since the last one, and `seen` what was on it. `isCalm` comes a bit before the movement ends. */
   next(passed: number, seen: { camera: Camera; screen: Size; free: Rect }): { view: View; isMoving: boolean; isCalm: boolean };
 };
@@ -49,14 +50,14 @@ const LITTLE = 0.03; // Radians still to go, or 3% of zoom.
 const clamp = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
 const WHOLE = 2 * Math.PI;
 
-/** With `still`, nothing moves by itself. */
-export function createHand({ home, floor, still }: { home: View; floor: { width: number; depth: number }; still: boolean }): Hand {
-  let view = home;
-  const turn: Spring = { at: home.turn, goal: home.turn, speed: 0 };
-  const tilt: Spring = { at: home.tilt, goal: home.tilt, speed: 0 };
-  const zoom: Spring = { at: 0, goal: 0, speed: 0 };
+/** `from` is where someone looks at it from now. It goes home from there. With `still`, nothing moves by itself. */
+export function createHand({ home, from = home, floor, still }: { home: View; from?: View; floor: { width: number; depth: number }; still: boolean }): Hand {
+  let view = from.zoom > 1 ? from : { ...from, zoom: 1, focus: home.focus };
+  const turn: Spring = { at: from.turn, goal: home.turn, speed: 0 };
+  const tilt: Spring = { at: from.tilt, goal: home.tilt, speed: 0 };
+  const zoom: Spring = { at: Math.log(view.zoom), goal: 0, speed: 0 };
   const springs = [turn, tilt, zoom];
-  let pace = QUICK;
+  let pace = CALM;
   /** The pixel it zooms around. null is the middle. */
   let around: XY | null = null;
   let glide: XY | null = null; // Pixels per ms.
@@ -122,6 +123,7 @@ export function createHand({ home, floor, still }: { home: View; floor: { width:
     },
     isDragging: () => fingers.size > 1 || [...fingers.values()].some(({ isDragging }) => isDragging),
     isHome: () => zoom.goal === 0 && tilt.goal === home.tilt && (turn.goal - home.turn) % WHOLE === 0,
+    view: () => view,
 
     next(passed, { camera, screen, free }) {
       const under = (pixel: XY) => floorAt(camera, pixel, screen);

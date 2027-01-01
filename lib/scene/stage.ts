@@ -3,19 +3,20 @@ import {
   InstancedBufferAttribute, InstancedBufferGeometry, type IUniform, LinearFilter, LinearMipmapLinearFilter, Matrix3, Mesh,
   PerspectiveCamera, RedFormat, Scene, ShaderMaterial, Texture, Vector2, Vector3, Vector4, WebGLRenderer,
 } from "three";
-import { BARRIER } from "../floor/blockage";
+import { BARRIER, barrierHeight, barrierLength } from "../floor/blockage";
 import { between, cornersOf, edgesOf, fitCamera } from "../floor/camera";
 import { distance, mix } from "../floor/geometry";
 import { hallsOf } from "../floor/hall";
 import type { FloorNumber } from "../floor/rooms";
 import { layFlat, move, toFlat } from "../floor/straighten";
+import { stepsOf } from "../floor/stairs";
 import { swingOf, swingOut, type Swing } from "../floor/swing";
 import type { Blockage, Camera, Floor, FloorExit, Line, PaperLight, Rect, Size, View, Wall, Wave, XY, XYZ } from "../floor/types";
 import type { Moment } from "../motion/moment";
 import { createDaylight, type Daylight } from "./daylight";
 import { measureEdge } from "./edge";
 import { type Font, fontIsThere, type Letters, lettersOf } from "./letters";
-import { type Look, rgbOf } from "./look";
+import { EDGE, type Look, MARK, rgbOf, STEP } from "./look";
 import { ribbon, type Strip } from "./ribbon";
 import * as shaders from "./shaders";
 
@@ -240,7 +241,7 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
   const found = put(keep(bandGeometry(hallways)), material(shaders.found, { uColor: color(look.found), uHalf: 0, uLeast: 3, uHeight: 0.06 }, { ...see, side: DoubleSide }), 3);
   const waves = (wave?.hallways ?? []).map(({ a, b, atA, atB }): Strip => ({ points: [a, b], walked: [atA, atB] }));
   // Below the line to the exit. Above it, the wave would hide the line until the very end.
-  const runner = put(keep(bandGeometry(waves)), material(shaders.wave, { uColor: color(look.wayOut), uHalf: floor.halfWidth, uLeast: 0, uHeight: 0.08 }, { ...see, depthWrite: true, side: DoubleSide }), 4);
+  const runner = put(keep(bandGeometry(waves)), material(shaders.wave, { uColor: color(look.wave ?? look.found), uHalf: floor.halfWidth, uLeast: 0, uHeight: 0.08 }, { ...see, depthWrite: true, side: DoubleSide }), 4);
   const dots = keep(dotGeometry(floor, seenAt, look));
   put(dots, material(shaders.dots, {}, { ...see, depthTest: false, side: DoubleSide }), 8);
 
@@ -262,10 +263,14 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
     const own = { uWallSize: new Vector2(Math.min(0.3, look.wallWidth), look.wallHeight * look.leaf), uWallTop: color(look.swing) };
     standing.push(put(keep(wallGeometry(leaves, floor)), material(shaders.walls, own)));
   }
-  const swings = look.swing === null ? [] : [
-    { open: null, strips: open.map(arcOf), uLeast: 1, tone: look.swing },
-    { open: null, strips: open.map(({ leaf }) => line(leaf, [0, 0])), uLeast: 1.75, tone: look.swing },
-    ...doors.map(({ exit }) => ({ open: exit.id, strips: [arcOf(swingOut(exit))], uLeast: 1.5, tone: look.wayOut })),
+  const steps = look.stairs ? floor.exits.flatMap((exit) => stepsOf(exit, floor)).map(({ a, b }) => line([a, b], [0, 0])) : [];
+  const swings = [
+    ...(look.swing === null ? [] : [
+      { open: null, strips: open.map(arcOf), uLeast: 1, tone: look.swing },
+      { open: null, strips: open.map(({ leaf }) => line(leaf, [0, 0])), uLeast: 1.75, tone: look.swing },
+      ...doors.map(({ exit }) => ({ open: exit.id, strips: [arcOf(swingOut(exit))], uLeast: 1.5, tone: look.wayOut })),
+    ]),
+    ...(look.stairs && steps.length > 0 ? [{ open: null, strips: steps, uLeast: STEP, tone: look.stairs }] : []),
   ].map(({ strips, uLeast, tone, open }) => ({
     open,
     mesh: put(keep(bandGeometry(strips)), material(shaders.swing, { uColor: color(tone), uHalf: 0, uLeast, uHeight: 0.1, uOpen: 0 }, { ...see, side: DoubleSide }), 5),
@@ -276,7 +281,8 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
     const known = ways.get(line);
     if (known) return known;
     const geometry = keep(bandGeometry([{ points: line.points, seen: line.seen.map(seenAt), walked: line.walked }]));
-    const own = { uColor: color(look.wayOut), uHalf: look.lineWidth / 2, uLeast: 4, uHeight: 0.12, uRoom: line.room, uShown: new Vector2() };
+    const edge = { uRim: look.lineEdge ? EDGE : 0, uRimColor: color(look.lineEdge ?? look.wayOut) };
+    const own = { uColor: color(look.wayOut), uHalf: look.lineWidth / 2, uLeast: 4, uHeight: 0.12, uRoom: line.room, uShown: new Vector2(), ...edge };
     // Behind a wall it's still there, but faint. So you never lose the way.
     const made = [
       put(geometry, material(shaders.way, { ...own, uOpacity: 1 }, { ...see, side: DoubleSide }), 6),
@@ -303,7 +309,7 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
 
   return {
     region,
-    highest: look.wallHeight * BARRIER.high + 2,
+    highest: barrierHeight(BARRIER, look.wallHeight) + 2,
     photo: photoCorners.map(({ x, y }): XYZ => [x, 0, y]),
     edges: edgesOf(floor, look.wallHeight),
     daylight,
@@ -347,7 +353,8 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
         const amount = standingNow.get(blockage) ?? 0;
         bar.visible = zone.visible = amount > 0 && moment.walls > 0;
         // It lies across, so it's turned a quarter from the way you walk.
-        place(bar, blockage.at, blockage.angle + Math.PI / 2, [wide, look.wallHeight * BARRIER.high * amount, BARRIER.thick], -wide / 2);
+        const long = barrierLength(blockage, floor.halfWidth, look.wallWidth);
+        place(bar, blockage.at, blockage.angle + Math.PI / 2, [long, barrierHeight(blockage, look.wallHeight) * amount, BARRIER.thick], -long / 2);
         zone.material.uniforms.uAmount.value = amount;
       }
 
@@ -361,7 +368,7 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
         mesh.visible = moment.walls > 0;
         placeDoor(mesh, exit, moment.light[exit.id] ?? 0, look.wallHeight * 0.92 * moment.walls);
         const [unusable, closed] = [moment.unusable[exit.id] ?? 0, moment.closed[exit.id] ?? 0];
-        mesh.material.uniforms.uColor.value.copy(color(look.wayOut)).lerp(color(look.swing ?? look.wall), unusable).lerp(color(look.blocked), closed);
+        mesh.material.uniforms.uColor.value.copy(color(look.wayOut)).lerp(color(look.swing ?? look.wall), unusable).lerp(color(look.closed ?? look.blocked), closed);
       }
     },
     dispose() {
@@ -500,15 +507,16 @@ function wallGeometry(walls: Wall[], { start, straight }: Floor) {
 /** The doors and exits while they are still drawn on the photo, and last you. That one is always there, because on some maps people say where they are. */
 function dotGeometry({ doors, exits, start, seen }: Floor, seenAt: (p: XY) => XY, look: Look) {
   const dots = [
-    ...doors.map(({ at }, i) => ({ seen: seen.doors[i], at, tint: look.found, size: [0, 3.5], you: 0 })),
-    ...exits.map(({ place: at, isWayOut }, i) => ({ seen: seen.exits[i], at, tint: isWayOut ? look.wayOut : look.found, size: [0, isWayOut ? 7 : 3.5], you: 0 })),
-    { seen: seen.start ?? { x: 0, y: 0 }, at: start ?? { x: 0, y: 0 }, tint: look.you, size: [0.9, 8], you: 1 },
+    ...doors.map(({ at }, i) => ({ seen: seen.doors[i], at, tint: look.found, size: [0, MARK.other], you: 0, square: 0 })),
+    ...exits.map(({ place: at, isWayOut }, i) => ({ seen: seen.exits[i], at, tint: isWayOut ? look.wayOut : look.found, size: [0, isWayOut ? MARK.exit : MARK.other], you: 0, square: isWayOut ? 1 : 0 })),
+    { seen: seen.start ?? { x: 0, y: 0 }, at: start ?? { x: 0, y: 0 }, tint: look.you, size: [0.9, MARK.you], you: 1, square: 0 },
   ];
   return instances(geometryOf({ position: [[-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3] }, [0, 2, 1, 1, 2, 3]), {
     place: [dots.flatMap(({ seen, at }) => [seenAt(seen), at].flatMap(({ x, y }) => [x, y])), 4],
     tint: [dots.flatMap(({ tint }) => color(tint).toArray()), 3],
     size: [dots.flatMap(({ size }) => size), 2],
     you: [dots.map(({ you }) => you), 1],
+    square: [dots.map(({ square }) => square), 1],
   });
 }
 

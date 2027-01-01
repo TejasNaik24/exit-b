@@ -1,3 +1,5 @@
+import { ARROW, THIN } from "./look";
+
 // The code that runs on the graphics chip. All colors are plain screen colors, the same as in CSS.
 // On the floor, x is right and y is down, like in the photo. In space, the floor's y is z.
 
@@ -319,15 +321,17 @@ void main() {
 const BAND = /* glsl */ `
 in vec2 seen, side, seenSide;
 in float walked, edge, strip;
-out float vWalked, vEdge, vHalf;
+out float vWalked, vEdge, vHalf, vRim;
 uniform float uStraight, uHalf, uLeast, uHeight;
+uniform float uRim; // An edge on both sides, in pixels.
 ${SCREEN}
 void main() {
   // Each strip lies a hair lower than the one before. So where two cross, only the first one shows.
   vec3 middle = vec3(mix(seen, position.xy, uStraight), uHeight - strip * 0.001).xzy;
   vec2 right = mix(seenSide, side, uStraight);
   float one = pixel(projectionMatrix * viewMatrix * vec4(middle, 1.0));
-  vHalf = max(uHalf, 0.5 * uLeast * one);
+  vRim = uRim * one;
+  vHalf = max(uHalf, 0.5 * uLeast * one) + vRim;
   vWalked = walked;
   vEdge = edge * (vHalf + 0.5 * one) / vHalf; // 1 is the edge. Half a pixel more is drawn, so it can be soft.
   gl_Position = projectionMatrix * viewMatrix * vec4(middle + vec3(right.x, 0.0, right.y) * vEdge * vHalf, 1.0);
@@ -337,25 +341,30 @@ void main() {
 export const way = {
   vertex: BAND,
   fragment: /* glsl */ `
-in float vWalked, vEdge, vHalf;
+in float vWalked, vEdge, vHalf, vRim;
 out vec4 color;
-uniform vec3 uColor;
+uniform vec3 uColor, uRimColor;
 uniform vec2 uShown;  // From where to where it's drawn, in floor units.
 uniform vec3 uStep;   // From, to, and how much everything else steps back.
 uniform float uRoom, uFlow, uOpacity;
 ${INSIDE}
 void main() {
-  // It starts round and ends in a tip.
+  // It ends in a tip.
   float back = vHalf * abs(vEdge);
   if (vWalked < uShown.x || vWalked > uShown.y - back) discard;
-  float alpha = inside(abs(vEdge), 1.0) * uOpacity;
+  // While one step stands out, the rest is thin and has no arrows.
+  float isWide = mix(1.0, inside(uStep.x - vWalked, 0.0) * inside(vWalked - uStep.y, 0.0), uStep.z);
+  float half_ = (vHalf - vRim) * mix(${THIN}, 1.0, isWide) + vRim;
+  float alpha = inside(back, half_) * uOpacity;
   // Arrows that run to the exit.
   float arrow = fract((vWalked + back - uFlow) / 6.0);
-  vec3 tone = mix(uColor, mix(uColor, vec3(1.0), 0.55), smoothstep(0.0, 0.05, arrow) * (1.0 - smoothstep(0.17, 0.22, arrow)));
+  vec3 tone = mix(uColor, mix(uColor, vec3(1.0), ${ARROW}), isWide * smoothstep(0.0, 0.05, arrow) * (1.0 - smoothstep(0.17, 0.22, arrow)));
   // From a room to the hallway it's dotted, because there's no hallway.
-  if (vWalked < uRoom && fract(vWalked / (3.0 * vHalf)) > 0.55) discard;
-  bool isStep = vWalked >= uStep.x && vWalked <= uStep.y;
-  color = vec4(isStep ? tone : mix(tone, vec3(0.75), 0.6 * uStep.z), alpha);
+  if (vWalked < uRoom && fract(vWalked / (3.0 * (vHalf - vRim))) > 0.55) discard;
+  // How far it is from here to the outside, at the sides and at the tip.
+  float deep = min(half_ - back, 0.7071 * (uShown.y - back - vWalked));
+  float isLine = vRim > 0.0 ? inside(-deep, -vRim) : 1.0;
+  color = vec4(mix(uRimColor, tone, isLine), alpha);
 }`,
 };
 
@@ -403,16 +412,17 @@ void main() {
 }`,
 };
 
-/** Round marks: you, doors and exits. */
+/** What was found on the photo, and you. Ways out are squares, the rest is round. */
 export const dots = {
   vertex: /* glsl */ `
 in vec4 place;  // Where Gemini saw it, and where it belongs.
 in vec3 tint;
 in vec2 size;   // Half its width in floor units, and at least this many pixels.
 in float you;   // 1 for the dot where you stand. The others belong to the reading.
+in float square;
 out vec2 vAt;
 out vec3 vTint;
-out float vAlpha;
+out float vAlpha, vSquare;
 uniform float uStraight, uDrawn, uYou;
 ${SCREEN}
 void main() {
@@ -423,16 +433,17 @@ void main() {
   vAt = position.xy * (half_ + 0.5 * one) / half_;
   vTint = tint;
   vAlpha = mix(uDrawn, uYou, you);
+  vSquare = square;
   gl_Position = projectionMatrix * viewMatrix * vec4(at.x + vAt.x * half_, 0.12, at.y + vAt.y * half_, 1.0);
 }`,
   fragment: /* glsl */ `
 in vec2 vAt;
 in vec3 vTint;
-in float vAlpha;
+in float vAlpha, vSquare;
 out vec4 color;
 ${INSIDE}
 void main() {
-  float away = length(vAt);
+  float away = mix(length(vAt), max(abs(vAt.x), abs(vAt.y)), vSquare);
   color = vec4(mix(vec3(1.0), vTint, inside(away, 0.66)), vAlpha * inside(away, 1.0));
 }`,
 };

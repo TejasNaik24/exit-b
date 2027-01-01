@@ -21,6 +21,40 @@ describe("what stands next to the floor", () => {
     expect(on("right")).toEqual(["316", "314", "312", "310", "308", "306", "304", "302"]);
   });
 
+  test("says after which room to turn, if the map has numbers for its rooms", () => {
+    const where = (plan: typeof hotel, isBlocked: boolean) => directionsOf(plan, { isBlocked, noStairs: false })!.steps.map(({ big, after }) => [big, after]);
+    expect(where(hotel, true)).toEqual([["Go right", null], ["Turn right", "after 320"], ["Turn right", "after 335"], ["You’re at the exit", null]]);
+    expect(where(hotel, false)).toEqual([["Go left", null], ["You’re at the exit", null]]);
+    for (const isBlocked of FLAGS) expect(where(office, isBlocked).map(([, after]) => after)).toEqual(where(office, isBlocked).map(() => null));
+  });
+
+  test("but not after a room that's far from the turn", () => {
+    const dresden = planOf(INPUTS.find(({ name }) => name.startsWith("first/09"))!);
+    expect(directionsOf(dresden, { isBlocked: true, noStairs: false })!.steps.map(({ big, after }) => [big, after])[1]).toEqual(["Turn right", null]);
+  });
+
+  test.each(INPUTS)("$name: that room is the last one before the turn", (input) => {
+    const plan = planOf(input);
+    for (const isBlocked of FLAGS) for (const noStairs of FLAGS) {
+      const told = directionsOf(plan, { isBlocked, noStairs });
+      const ways = noStairs ? plan.stepFree : plan.ways;
+      const [route, { way }] = told?.letter === "B" ? [ways.b, ways.blocked] : [ways.a, ways.normal];
+      for (const [i, { turn, after }] of (told?.steps ?? []).entries()) {
+        if (after === null) continue;
+        expect(turn).not.toBe("arrive");
+        expect(after).toMatch(/^after (?=.*\d).{1,6}$/); // A number, and never a long name.
+        const { doors } = told!.steps[i - 1];
+        const length = way!.stretches[i - 1][1] - way!.stretches[i - 1][0];
+        const away = ({ share }: { share: number }) => (1 - share) * length;
+        const at = doors.findIndex(({ label }) => `after ${label}` === after);
+        expect(away(doors[at])).toBeGreaterThan(plan.floor.halfWidth);
+        expect(away(doors[at])).toBeLessThan(15);
+        for (const later of doors.slice(at + 1)) expect(away(later)).toBeLessThanOrEqual(plan.floor.halfWidth); // Only doors right at the corner.
+        expect(route!.steps[i - 1].hallways).toEqual({ left: 0, right: 0 }); // Or people would take that one.
+      }
+    }
+  });
+
   test("is about the other way once it's blocked, and nothing where there's none", () => {
     expect(directionsOf(hotel, { isBlocked: true, noStairs: false })).toMatchObject({ letter: "B", lead: "Exit A is blocked. This way to Exit B." });
     for (const isBlocked of FLAGS) expect(directionsOf(hotel, { isBlocked, noStairs: true })).toBeNull();

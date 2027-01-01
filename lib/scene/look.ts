@@ -8,8 +8,14 @@ export type Look = {
   wayOut: string;
   you: string;
   blocked: string;
-  /** What Gemini found, while it's still drawn on the photo, and the wave. */
+  /** What Gemini found, while it's still drawn on the photo. */
   found: string;
+  /** The wave that looks for the exits. It also runs where there's no way out, so never in that color. Left out: like `found`. */
+  wave?: string;
+  /** A thin edge around the line to the exit. With it, the line stands out from everything it crosses, also on the photo. Left out: none. */
+  lineEdge?: string;
+  /** An exit that nobody gets to anymore. Left out: like `blocked`. */
+  closed?: string;
   /** How much of the printed map stays visible on the floor, from 0 to 1. */
   print: number;
   wallHeight: number;
@@ -33,6 +39,8 @@ export type Look = {
   swing: string | null;
   /** Together with `swing`: every door also stands there, open and this high. 1 is as high as the walls. Left out: none. */
   leaf?: number;
+  /** The steps where a way out ends at stairs, as lines in this color. Use it with `print: 0`: on paper they're already there. Left out: none. */
+  stairs?: string;
   /** How dark the soft shadow right around the building is, from 0 to 1. */
   nearShadow?: number;
   /** The floor of the hallways. Left out: the same as everywhere. */
@@ -68,6 +76,15 @@ export const GREY: Look = {
   swing: null,
   nearShadow: 0.28,
 };
+
+/** How wide the line of a step is, and the edge of the line to the exit, in pixels. */
+export const [STEP, EDGE] = [1.5, 2];
+/** How white the arrows on that line are, from 0 to 1. */
+export const ARROW = 0.7;
+/** How wide the rest of the line is while one step stands out. It keeps its color, because a paler one would be hard to see. */
+export const THIN = 0.4;
+/** Half the width of what's found on the photo, in pixels. Ways out are squares, the rest is round. */
+export const MARK = { you: 8, exit: 6, other: 3.5 };
 
 /** A color of a look as red, green and blue from 0 to 255. */
 export const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));

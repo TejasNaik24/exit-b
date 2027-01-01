@@ -3,9 +3,9 @@ import { isMarkKey, type MarkKey } from "../floor/mark";
 // What the keys do on the floor. Left and right go through the steps of the directions. On a map without a dot,
 // the arrows first bring a mark to where someone is.
 
-/** What needs the arrow keys itself. A switch or a button doesn't. */
+/** What needs the arrow keys itself, and what needs Enter. A switch needs neither, only the space bar. */
 const USES_ARROWS = "input:not([type=checkbox]), textarea, select, [contenteditable], [role=slider], [role=tablist], [role=radiogroup], dialog";
-const USES_ENTER = "button, a, summary, label, input";
+const USES_ENTER = "button, a, summary, input:not([type=checkbox])";
 
 /** The step after this one, or before it. Before the first one comes null, the whole way. */
 export function walkTo(step: number | null, by: number, count: number): number | null {

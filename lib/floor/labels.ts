@@ -1,4 +1,4 @@
-import { BARRIER } from "./blockage";
+import { BARRIER, barrierHeight } from "./blockage";
 import { project } from "./camera";
 import type { Blockage, Camera, FloorDoor, Rect, Size, XY } from "./types";
 
@@ -21,8 +21,8 @@ export type Space = {
   free: Rect;
   /** Nothing may cover these, like the dot. */
   keepClear: Rect[];
-  /** Labels would rather not cover these. */
-  lines: XY[][];
+  /** Labels would rather not cover these. `half` is how far a line reaches to both sides. */
+  lines: { points: XY[]; half: number }[];
   /** Where the labels are now. They stay in their spot while there's room, so they don't jump while the floor moves. */
   before: Placed[];
 };
@@ -76,7 +76,7 @@ export function placeLabels(labels: Label[], { free, keepClear, lines, before }:
         if (best && cost >= best.cost) continue;
         const box = boxAt(spot, at, size);
         if (!isFree(box)) continue;
-        for (const line of lines) cost += LINE_COST * lengthInside(line, box);
+        for (const { points, half } of lines) cost += LINE_COST * lengthInside(points, grow(box, half));
         if (!best || cost < best.cost) best = { spot, cost };
       }
       return best && best.spot;
@@ -92,11 +92,12 @@ export function atDoor({ at, angle }: FloorDoor, height: number, camera: Camera,
 }
 
 /** The box on the screen around the barrier, for `keepClear`. Use it before the barrier is up too, or a sign jumps when it comes. */
-export function barrierBox({ at, angle }: Blockage, halfWidth: number, wallHeight: number, camera: Camera, screen: Size): Rect | null {
+export function barrierBox(blockage: Blockage, halfWidth: number, wallHeight: number, camera: Camera, screen: Size): Rect | null {
+  const { at, angle, wide } = blockage;
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-  const { high, zone } = BARRIER;
-  const corners = [-1, 1].flatMap((side) => [[-zone / 2, 0], [zone / 2, 0], [0, high * wallHeight]].map(([along, up]) =>
-    project(camera, [at.x + cos * along - sin * side * halfWidth, up, at.y + sin * along + cos * side * halfWidth], screen)));
+  const ends = [-1, 1].map((end) => (end * BARRIER.zone) / 2);
+  const corners = [-1, 1].flatMap((side) => [...ends.map((along) => [along, side * halfWidth, 0]), ...[0, barrierHeight(blockage, wallHeight)].map((up) => [0, (side * wide) / 2, up])].map(([along, right, up]) =>
+    project(camera, [at.x + cos * along - sin * right, up, at.y + sin * along + cos * right], screen)));
   if (!corners.every((corner) => corner !== null)) return null;
   const [xs, ys] = [corners.map((corner) => corner.x), corners.map((corner) => corner.y)];
   const [left, top] = [Math.min(...xs), Math.min(...ys)];
@@ -114,6 +115,8 @@ function boxAt(spot: number, at: XY, size: Size): Rect {
   const away = DISTANCES[Math.floor(spot / SIDES.length)];
   return { x: at.x + side.to[0] * away - side.in[0] * size.width, y: at.y + side.to[1] * away - side.in[1] * size.height, ...size };
 }
+
+const grow = ({ x, y, width, height }: Rect, by: number): Rect => ({ x: x - by, y: y - by, width: width + 2 * by, height: height + 2 * by });
 
 const isIn = ({ x, y }: XY, { x: left, y: top, width, height }: Rect) =>
   x > left - OFF_SCREEN && x < left + width + OFF_SCREEN && y > top - OFF_SCREEN && y < top + height + OFF_SCREEN;

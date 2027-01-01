@@ -25,11 +25,11 @@ type Room = { middle: XY; corners: XY[] };
 /** A room's number as it lies on the floor. `at` is its middle, and `height` the size of its font. */
 export type FloorNumber = { text: string; at: XY; height: number; width: number };
 
-const TALLEST = 2.4;
+const TALLEST = 2.8;
 const DIGIT = 0.58; // How wide a digit is, for a font of height 1. Hardly any is wider.
 const HIGH = 0.72; // And how high.
 const SIDES = 0.72; // The share of its room a number may take, across and from front to back.
-const FRONT = 0.55;
+const FRONT = 0.6;
 
 /** Every number, big and in the middle of what you can see of its room. `behindTop` is the floor that the top of a wall covers. */
 export function numbersOn({ sign, floor }: Pick<Plan, "sign" | "floor">, behindTop: (wall: XY) => XY): FloorNumber[] {

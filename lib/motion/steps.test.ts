@@ -38,11 +38,17 @@ describe("the keys for someone who says where they are", () => {
   });
 
   test("Enter on a button or a link still presses that one", () => {
-    for (const one of ["button", "a", "summary", "label"]) {
+    for (const one of ["button", "a", "summary"]) {
       expect(markKey(event("Enter", { target: on(one) })), one).toBe(null);
       expect(markKey(event("ArrowUp", { target: on(one) })), one).toBe("ArrowUp");
     }
     expect(markKey(event("Enter", { target: on("dialog") }))).toBe(null);
     expect(markKey(event("Enter", { target: on() }))).toBe("Enter");
+  });
+
+  test("on a switch Enter still means here, because a switch is for the space bar", () => {
+    const isSwitch = { closest: (asked: string) => (asked.split(", ").some((one) => ["input", "label", "input[type=checkbox]"].includes(one)) ? {} : null) };
+    expect(markKey(event("Enter", { target: isSwitch }))).toBe("Enter");
+    expect(markKey(event("ArrowUp", { target: isSwitch }))).toBe("ArrowUp");
   });
 });

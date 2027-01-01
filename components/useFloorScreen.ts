@@ -57,8 +57,12 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
     phase: stage === "reading" ? 0 : stage === "floor" ? null : isFinding ? 2 : 1,
     /** The map doesn't say where you are. Then the floor asks for it. */
     isLost,
-    /** For someone who has said it, and clicked on the wrong place. */
-    standElsewhere: !isLost && floor?.sign.youAreHere === null ? () => standAt(null) : null,
+    /** For someone who has said it, and clicked on the wrong place. Another place has another way, and nothing is in that one yet. */
+    standElsewhere: isLost || floor?.sign.youAreHere !== null ? null : () => {
+      setScreen((now) => ({ ...now, isBlocked: false }));
+      setSteps(THE_WHOLE_WAY);
+      standAt(null);
+    },
     /** What the buttons say. The words follow a moment later. */
     ...screen,
     says,
@@ -79,7 +83,8 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
       "data-step": i,
       "aria-current": steps.picked === i ? ("step" as const) : undefined,
       onClick: () => pick(steps.picked === i ? null : i),
-      onPointerEnter: ({ pointerType }: PointerEvent) => { if (pointerType !== "touch") point(i); },
+      // Not onPointerEnter: if the list moves under a mouse that rests, nobody points at anything.
+      onPointerMove: ({ pointerType }: PointerEvent) => { if (pointerType !== "touch") point(i); },
       onPointerLeave: () => point(null),
       onFocus: ({ target }: FocusEvent) => { if (target.matches(":focus-visible")) point(i); },
       onBlur: () => point(null),

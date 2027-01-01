@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { planOf } from "../motion/ways";
-import { edgesOf, fitCamera, project } from "./camera";
+import { edgesOf, fitCamera, MAX_ZOOM, project } from "./camera";
+import { distance } from "./geometry";
 import { alongLine } from "./line";
 import { stepAt, stretchOf } from "./steps";
 import { INPUTS, SAMPLE_INPUTS } from "./testing";
@@ -56,5 +57,16 @@ describe("pointing at the way", () => {
     const beside = (pixels: number): XY => ({ x, y: y + pixels });
     expect([0, 10, -10].map((pixels) => stepAt(beside(pixels), line, camera, SCREEN))).toEqual([0, 0, 0]);
     expect([40, -40].map((pixels) => stepAt(beside(pixels), line, camera, SCREEN))).toEqual([null, null]);
+  });
+
+  test("zoomed in, the whole line counts, as wide as it is", () => {
+    const [{ floor, line }] = linesOf(SAMPLE_INPUTS[0]);
+    const { at } = alongLine(line, line.length / 2);
+    const home = { turn: 0, tilt: 0.58, zoom: 1, focus: at };
+    const camera = fitCamera(edgesOf(floor, 3), { ...home, zoom: MAX_ZOOM }, SCREEN, FREE, home);
+    const beside = (right: number) => project(camera, [at.x, 0, at.y + right], SCREEN)!;
+    expect(distance(beside(0), beside(0.9))).toBeGreaterThan(25);
+    expect([-0.9, 0.9].map((right) => stepAt(beside(right), line, camera, SCREEN, 1))).toEqual([0, 0]);
+    expect([-1.8, 1.8].map((right) => stepAt(beside(right), line, camera, SCREEN, 1))).toEqual([null, null]);
   });
 });

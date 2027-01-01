@@ -36,6 +36,22 @@ describe("ribbon", () => {
     for (let i = 0; i < 6; i++) expect(Math.hypot(...sidesOf(tidySide, i))).toBeLessThan(2.1);
   });
 
+  test("never twists, also where the way turns around, on the floor or only in the photo", () => {
+    const [forth, back] = [[{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: -50, y: 0 }], [{ x: 0, y: 0 }, { x: -1, y: 0 }, { x: -50, y: 0 }]];
+    for (const [points, seen] of [[forth, forth], [back, forth], [forth, back]]) {
+      const { tidySide, seenSide, tidy, index, walked } = ribbon([{ points, seen, walked: [0, 1, 52] }]);
+      expect(index).toHaveLength(12);
+      for (const side of [tidySide, seenSide]) {
+        for (let i = 0; i < index.length; i += 6) {
+          const [[x, y], [u, v]] = [sidesOf(side, index[i]), sidesOf(side, index[i + 2])];
+          expect(Math.hypot(x, y)).toBeCloseTo(1);
+          expect(x * u + y * v).toBeCloseTo(1); // Both ends of a piece have the same side on the right.
+        }
+      }
+      expect([sidesOf(tidy, index[6]), walked[index[6]]]).toEqual([[points[1].x, 0], 1]);
+    }
+  });
+
   test("puts several strips into one, without joining them", () => {
     const strip = { points: [{ x: 0, y: 0 }, { x: 1, y: 0 }], walked: [0, 1] };
     const { index, edge, strip: numbers } = ribbon([strip, strip]);

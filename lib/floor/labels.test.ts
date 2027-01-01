@@ -6,7 +6,7 @@ import { ALL } from "../sign/fixtures/readings";
 import { findRoute, type Route } from "../sign/route";
 import { buildFloor } from "./build";
 import { closeUp, edgesOf, fitCamera, project } from "./camera";
-import { BARRIER, placeBlockage } from "./blockage";
+import { BARRIER, barrierHeight, placeBlockage } from "./blockage";
 import { atDoor, barrierBox, placeLabels, type Label, type Placed } from "./labels";
 import { drawLine } from "./line";
 import { isMust, signsOn } from "./signs";
@@ -55,9 +55,16 @@ describe("placeLabels", () => {
 
   test("would rather not cover the line", () => {
     const labels = [label("a", 300, 200)];
-    const [placed] = placeLabels(labels, { ...nothing, lines: [[{ x: 200, y: 175 }, { x: 390, y: 175 }]] });
+    const [placed] = placeLabels(labels, { ...nothing, lines: [{ points: [{ x: 200, y: 175 }, { x: 390, y: 175 }], half: 0 }] });
     expect(placed.spot).not.toBeNull();
     expect(placed.y > 175 || placed.y + 30 < 175).toBe(true);
+  });
+
+  test("a line is as wide as it's drawn, so a sign doesn't cut off its edge either", () => {
+    const labels = [label("a", 300, 200)];
+    const beside = (half: number) => placeLabels(labels, { ...nothing, lines: [{ points: [{ x: 355, y: 0 }, { x: 355, y: 400 }], half }] })[0].x + 100;
+    expect(beside(0)).toBe(350);
+    expect(beside(8)).toBeLessThanOrEqual(347);
   });
 
   test("leaves out what isn't important and doesn't fit", () => {
@@ -97,13 +104,14 @@ describe("placeLabels", () => {
   });
 });
 
-test("the box around a barrier holds all of it and its stripes on the floor, and not more", () => {
+test.each([4, 7])("the box around a barrier %i wide holds all of it and its stripes on the floor, and not more", (wide) => {
   const screen = { width: 1440, height: 900 };
   const camera = fitCamera([[0, 0, 0], [100, 0, 60]], { turn: 0.4, tilt: 0.7, zoom: 1, focus: { x: 50, y: 30 } }, screen, { x: 0, y: 0, ...screen });
-  const box = barrierBox({ at: { x: 40, y: 20 }, angle: 0, along: 10, onExit: false }, 2, 1.5, camera, screen)!;
-  // You walk to the right, so it lies from y = 18 to 22. The stripes go as far along the hallway as it's wide.
-  const [near, far, high] = [40 - BARRIER.zone / 2, 40 + BARRIER.zone / 2, 1.5 * BARRIER.high];
-  const corners = [[near, 0, 18], [near, 0, 22], [far, 0, 18], [far, 0, 22], [40, high, 18], [40, high, 22]].map((p) => project(camera, p as XYZ, screen)!);
+  const box = barrierBox({ at: { x: 40, y: 20 }, angle: 0, along: 10, onExit: false, wide }, 2, 1.5, camera, screen)!;
+  // You walk to the right, so the stripes lie from y = 18 to 22. The barrier can be wider than the hallway.
+  const [near, far, high] = [40 - BARRIER.zone / 2, 40 + BARRIER.zone / 2, barrierHeight({ wide }, 1.5)];
+  const [left, right] = [20 - wide / 2, 20 + wide / 2];
+  const corners = [[near, 0, 18], [near, 0, 22], [far, 0, 18], [far, 0, 22], [40, 0, left], [40, 0, right], [40, high, left], [40, high, right]].map((p) => project(camera, p as XYZ, screen)!);
   for (const { x, y } of corners) {
     expect(x >= box.x - 0.01 && x <= box.x + box.width + 0.01 && y >= box.y - 0.01 && y <= box.y + box.height + 0.01).toBe(true);
   }
@@ -160,7 +168,7 @@ test.each(ALL)("$name: labels never touch, and you, A and B are always there", (
     ];
     const barrier = a && barrierBox(placeBlockage(a, b, floor), floor.halfWidth, 1.5, camera, screen);
     const keepClear = [...(dot ? [{ x: dot.x - 14, y: dot.y - 14, width: 28, height: 28 }] : []), ...(barrier ? [barrier] : [])];
-    const placed = placeLabels(labels, { free, keepClear, lines: lines.map((line) => line.map((p) => on(p)!)), before: [] });
+    const placed = placeLabels(labels, { free, keepClear, lines: lines.map((line) => ({ points: line.map((p) => on(p)!), half: 5 })), before: [] });
 
     const boxes = placed.filter(({ spot }) => spot !== null).map((one) => boxOf(one, labels));
     for (const box of boxes) {

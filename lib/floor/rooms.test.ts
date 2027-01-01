@@ -90,7 +90,7 @@ describe("numbersOn", () => {
 
   test("a number fits into its room, and a longer one gets smaller", () => {
     const [short, long] = numbersOn(rooms(["1", "1234567", null]), inSight);
-    expect(short).toMatchObject({ text: "1", at: { x: 3, y: 4 }, height: 2.4 });
+    expect(short).toMatchObject({ text: "1", at: { x: 3, y: 4 }, height: 2.8 });
     expect(long.height).toBeLessThan(1.2);
     expect(boxOf(long).left).toBeGreaterThan(6.3);
     expect(boxOf(long).right).toBeLessThan(11.7);

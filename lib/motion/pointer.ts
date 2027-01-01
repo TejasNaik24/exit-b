@@ -7,7 +7,8 @@ const SHAKE = 6; // Pixels a hand may move during a click.
 type Use = {
   /** null once it's over nothing anymore. Only for a mouse or a pen, because a finger can't be over something without touching it. */
   over(pixel: XY | null): void;
-  press(pixel: XY): void;
+  /** `isSecond`: the second half of a double-click. */
+  press(pixel: XY, isSecond: boolean): void;
 };
 
 /** Returns how to stop. */
@@ -37,7 +38,7 @@ export function watchPointer(element: HTMLElement, { over, press }: Use): () => 
     pressedAt = event.isPrimary === false ? null : at(event);
   });
   on("click", (event) => {
-    if (pressedAt && !isFar(at(event), pressedAt)) press(at(event));
+    if (pressedAt && !isFar(at(event), pressedAt)) press(at(event), event.detail > 1);
     pressedAt = null;
   });
   return () => ending.abort();

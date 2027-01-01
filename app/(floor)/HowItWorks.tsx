@@ -1,6 +1,7 @@
-import { type Ref, useState } from "react";
+import { type Ref, useEffect, useState } from "react";
 import { useAloud } from "@/components/Aloud";
 import { Floor } from "@/components/Floor";
+import { Mark } from "@/components/Mark";
 import { PhotoBox } from "@/components/PhotoBox";
 import { type SampleFloor, useSampleFloor } from "@/components/useSampleFloor";
 import { useStory } from "@/components/useStory";
@@ -52,7 +53,13 @@ export function HowItWorks({ hotel, answers, isOn, isCovered, ref }: Props) {
   const follows = (place: number) => beat === place && isReady && shown !== null;
   const otherWay = answers.hotel[(follows(BLOCKED) ? says.isBlocked : isBlocked) ? "blocked" : "normal"];
   const stepFree = answers[chosen][(follows(NO_STAIRS) ? says.noStairs : noStairs) ? "noStairs" : "normal"];
-  useAloud(tried === BLOCKED ? directionsAloud(otherWay, { isBlocked, noStairs: false }) : tried === NO_STAIRS ? directionsAloud(stepFree, { isBlocked: false, noStairs }) : "");
+  // What's said comes from the buttons alone. The floor plays everything again when someone scrolls back to it, and that's no news.
+  useAloud(
+    tried === BLOCKED ? directionsAloud(answers.hotel[isBlocked ? "blocked" : "normal"], { isBlocked, noStairs: false })
+    : tried === NO_STAIRS ? directionsAloud(answers[chosen][noStairs ? "noStairs" : "normal"], { isBlocked: false, noStairs })
+    : "",
+  );
+  useEffect(() => () => setTried(null), []); // Someone who leaves the page and comes back hasn't pressed anything yet.
   return (
     <section ref={ref} className="relative grid grid-cols-[360px_1fr]">
       <div>
@@ -93,7 +100,7 @@ export function HowItWorks({ hotel, answers, isOn, isCovered, ref }: Props) {
             {({ parts }) => parts.map(({ key, kind, points: [p, q] }) =>
               kind === "hallway" ? <line key={key} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={GREY.found} strokeWidth={3} />
               : kind === "map" || kind === "point" ? null
-              : <circle key={key} cx={p.x} cy={p.y} r={kind === "you" ? 8 : kind === "exit" ? 7 : 3.5} fill={kind === "you" ? GREY.you : kind === "exit" ? GREY.wayOut : GREY.found} stroke="#fff" strokeWidth={2} />)}
+              : <Mark key={key} kind={kind} at={p} look={GREY} />)}
           </PhotoBox>
         )}
         {isOn && shown && (
@@ -119,7 +126,7 @@ function Way({ directions }: { directions: Directions | null }) {
   return (
     <>
       <p>{directions.lead}</p>
-      <ol>{directions.steps.map(({ big, more }, i) => <li key={i}><b className="text-xl">{big}</b> {more}</li>)}</ol>
+      <ol>{directions.steps.map(({ big, after, more }, i) => <li key={i}><b className="text-xl">{big}</b> {after} {more}</li>)}</ol>
     </>
   );
 }

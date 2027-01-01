@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fitLook, GREY } from "./look";
+import { ARROW, fitLook, GREY, rgbOf } from "./look";
 
 describe("fitLook", () => {
   test("keeps everything as it is for a normal hallway", () => {
@@ -27,4 +27,15 @@ describe("fitLook", () => {
     expect(wallWidth).toBeGreaterThanOrEqual(0.2);
     expect(lineWidth).toBeGreaterThanOrEqual(0.5);
   });
+});
+
+test("the arrows on the line stand out from a green that white words can lie on", () => {
+  const light = (rgb: number[]) => {
+    const [r, g, b] = rgb.map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+  };
+  for (const green of ["#007a3d", "#00632f"]) {
+    const line = rgbOf(green);
+    expect(light(line.map((value) => value + (255 - value) * ARROW)) / light(line)).toBeGreaterThan(3);
+  }
 });

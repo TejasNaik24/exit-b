@@ -126,8 +126,8 @@ export type Wave = {
   lost: string[];
 };
 
-/** What is in the way. `angle` is the direction you walk there, `along` how far it is. */
-export type Blockage = { at: XY; angle: number; along: number; onExit: boolean };
+/** What is in the way. `angle` is the direction you walk there, `along` how far it is, and `wide` how far it reaches across. */
+export type Blockage = { at: XY; angle: number; along: number; onExit: boolean; wide: number };
 
 /** How someone looks at the floor. */
 export type View = {

@@ -7,6 +7,7 @@ import { Credit } from "@/components/Credit";
 import { Floor, type FloorHandle } from "@/components/Floor";
 import { useIsFlat } from "@/components/FloorTheater";
 import { useAddress, useOpenMap, useSession } from "@/components/MapSession";
+import { Mark } from "@/components/Mark";
 import { PhotoBox } from "@/components/PhotoBox";
 import { ProblemNote } from "@/components/ProblemNote";
 import { Samples } from "@/components/Samples";
@@ -113,7 +114,7 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
                   if (kind === "point") return null;
                   if (kind === "map") return <polygon key={key} points={points.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke={GREY.found} strokeWidth={2} />;
                   if (kind === "hallway") return <line key={key} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={GREY.found} strokeWidth={3} />;
-                  return <circle key={key} cx={p.x} cy={p.y} r={kind === "you" ? 8 : kind === "exit" ? 7 : 3.5} fill={kind === "you" ? GREY.you : kind === "exit" ? GREY.wayOut : GREY.found} stroke="#fff" strokeWidth={2} />;
+                  return <Mark key={key} kind={kind} at={p} look={GREY} />;
                 })}
               </>
             )}
@@ -155,8 +156,8 @@ function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map
         </>
       ) : directions ? (
         <ol className="grid gap-1 text-lg">
-          {directions.steps.map(({ big, more }, i) => (
-            <li key={i}><button {...screen.stepProps(i)} className={`min-h-11 w-full text-left ${screen.step === i ? "bg-neutral-200" : ""}`}><b>{big}</b> {more}</button></li>
+          {directions.steps.map(({ big, after, more }, i) => (
+            <li key={i}><button {...screen.stepProps(i)} className={`min-h-11 w-full text-left ${screen.step === i ? "bg-neutral-200" : ""}`}><b>{big}</b> {after} {more}</button></li>
           ))}
         </ol>
       ) : <Says {...noWayOut(says)} />}

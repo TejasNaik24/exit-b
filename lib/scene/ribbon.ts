@@ -6,7 +6,7 @@ import type { XY } from "../floor/types";
 /** `seen` are the same points where Gemini saw them. Without it, they don't move. */
 export type Strip = { points: XY[]; seen?: XY[]; walked: number[] };
 
-/** Two corners for every point, one on each side of the line. */
+/** Two corners for every point, one on each side of the line. Where it folds back there are four, so it doesn't twist. */
 export type Ribbon = {
   tidy: Float32Array;
   tidySide: Float32Array;
@@ -23,40 +23,33 @@ export type Ribbon = {
 const LONGEST_CORNER = 2; // At a sharp corner, its tip sticks out this much at most.
 
 export function ribbon(strips: Strip[]): Ribbon {
-  const count = strips.reduce((sum, { points }) => sum + points.length, 0);
-  const pieces = strips.reduce((sum, { points }) => sum + Math.max(0, points.length - 1), 0);
-  const pairs = () => new Float32Array(count * 4);
-  const all: Ribbon = {
-    tidy: pairs(), tidySide: pairs(), seen: pairs(), seenSide: pairs(),
-    walked: new Float32Array(count * 2), edge: new Float32Array(count * 2), strip: new Float32Array(count * 2),
-    index: new Uint32Array(pieces * 6),
-  };
-  let corner = 0;
-  let next = 0;
+  const all = { tidy: [], tidySide: [], seen: [], seenSide: [], walked: [], edge: [], strip: [], index: [] } as Record<keyof Ribbon, number[]>;
   for (const [strip, { points, seen = points, walked }] of strips.entries()) {
     const sides = { tidy: sidesOf(points), seen: sidesOf(seen) };
     points.forEach((point, i) => {
-      if (i > 0) {
-        all.index.set([corner - 2, corner - 1, corner, corner, corner - 1, corner + 1], next);
-        next += 6;
-      }
-      for (const edge of [-1, 1]) {
-        all.tidy.set([point.x, point.y], corner * 2);
-        all.seen.set([seen[i].x, seen[i].y], corner * 2);
-        all.tidySide.set([sides.tidy[i].x, sides.tidy[i].y], corner * 2);
-        all.seenSide.set([sides.seen[i].x, sides.seen[i].y], corner * 2);
-        all.walked[corner] = walked[i];
-        all.edge[corner] = edge;
-        all.strip[corner] = strip;
-        corner++;
+      const corner = all.edge.length;
+      if (i > 0) all.index.push(corner - 2, corner - 1, corner, corner, corner - 1, corner + 1);
+      const [tidy, other] = [sides.tidy[i], sides.seen[i]];
+      for (const which of tidy.length > 1 || other.length > 1 ? [0, 1] : [0]) {
+        for (const edge of [-1, 1]) {
+          const [tidySide, seenSide] = [tidy[which] ?? tidy[0], other[which] ?? other[0]];
+          all.tidy.push(point.x, point.y);
+          all.seen.push(seen[i].x, seen[i].y);
+          all.tidySide.push(tidySide.x, tidySide.y);
+          all.seenSide.push(seenSide.x, seenSide.y);
+          all.walked.push(walked[i]);
+          all.edge.push(edge);
+          all.strip.push(strip);
+        }
       }
     });
   }
-  return all;
+  const { index, ...corners } = all;
+  return { ...(Object.fromEntries(Object.entries(corners).map(([name, values]) => [name, new Float32Array(values)])) as Omit<Ribbon, "index">), index: new Uint32Array(index) };
 }
 
-/** Where the right edge of a band with half the width 1 is, seen from each point. */
-function sidesOf(points: XY[]): XY[] {
+/** Where the right edge of a band with half the width 1 is, seen from each point. Two answers where it folds back: for what comes before, and after. */
+function sidesOf(points: XY[]): XY[][] {
   // What's on the right of each piece. A piece without length takes it from its neighbor.
   const rights: (XY | null)[] = points.slice(1).map((q, i) => {
     const [x, y] = [q.x - points[i].x, q.y - points[i].y];
@@ -70,7 +63,7 @@ function sidesOf(points: XY[]): XY[] {
     const q = after(i) ?? p;
     const sharp = 1 + p.x * q.x + p.y * q.y;
     const sum = { x: p.x + q.x, y: p.y + q.y };
-    if (Math.hypot(sum.x, sum.y) >= LONGEST_CORNER * sharp) return p;
-    return { x: sum.x / sharp, y: sum.y / sharp };
+    if (Math.hypot(sum.x, sum.y) >= LONGEST_CORNER * sharp) return [p, q];
+    return [{ x: sum.x / sharp, y: sum.y / sharp }];
   });
 }

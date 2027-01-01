@@ -44,7 +44,15 @@ describe("a mouse", () => {
     send("pointerdown", 10, 20);
     send("pointermove", 12, 21, { buttons: 1 });
     send("click", 12, 21);
-    expect(press.mock.calls).toEqual([[{ x: 12, y: 21 }]]);
+    expect(press.mock.calls).toEqual([[{ x: 12, y: 21 }, false]]);
+  });
+
+  test("says when a click is the second half of a double-click", () => {
+    for (const detail of [1, 2]) {
+      send("pointerdown", 10, 20);
+      send("click", 10, 20, { detail });
+    }
+    expect(press.mock.calls.map(([, isSecond]) => isSecond)).toEqual([false, true]);
   });
 });
 

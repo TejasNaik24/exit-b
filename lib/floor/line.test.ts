@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { findBackup } from "../sign/backup";
 import { reading } from "../sign/fixtures/readings";
 import { findRoute, type Route } from "../sign/route";
-import { placeBlockage } from "./blockage";
+import { barrierHeight, placeBlockage } from "./blockage";
 import { buildFloor } from "./build";
 import { distance } from "./geometry";
 import { alongLine, drawLine } from "./line";
@@ -247,6 +247,28 @@ describe("placeBlockage", () => {
     expect(pieceOf(along - 1)).toBeCloseTo(angle);
     expect(pieceOf(along + 1)).toBeCloseTo(angle);
     expect(distance(at, line.points.at(-1)!)).toBeGreaterThan(2);
+  });
+
+  test.each(withRoute)("$name: the barrier is easy to see, but never stands in another way", ({ floor, a, b }) => {
+    const { at, angle, wide } = placeBlockage(a!, b, floor);
+    expect(wide).toBeGreaterThanOrEqual(2 * floor.halfWidth);
+    const along = Array.from({ length: 21 }, (_, i) => (i / 20 - 0.5) * wide).map((right) => ({ x: at.x - Math.sin(angle) * right, y: at.y + Math.cos(angle) * right }));
+    if (b) expect(gapBetween(along, lineTo(floor, b)!.points)).toBeGreaterThan(0.9); // That line is up to 1.3 wide.
+    for (const { a: from, b: to } of floor.hallways) {
+      if (gapBetween([at], [from, to]) > floor.halfWidth && wide > 2 * floor.halfWidth) expect(gapBetween(along, [from, to])).toBeGreaterThan(floor.halfWidth);
+    }
+  });
+
+  test("in the samples it's wider than the narrow hallways it stands in", () => {
+    const wide = (name: string) => { const { floor, a, b } = find(name); return placeBlockage(a!, b, floor).wide; };
+    expect(wide("sample/hotel")).toBe(5);
+    expect(wide("sample/apartments")).toBe(5);
+    expect(wide("sample/office")).toBeGreaterThan(3.5);
+  });
+
+  test("it's higher than the walls, and in a narrow hallway with its low walls even more", () => {
+    expect(barrierHeight({ wide: 5 }, 2.4)).toBeCloseTo(3);
+    expect(barrierHeight({ wide: 5 }, 0.9)).toBeCloseTo(2);
   });
 
   test("stands across the hallway, where the two ways have parted", () => {

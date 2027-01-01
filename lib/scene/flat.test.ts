@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { project } from "../floor/camera";
+import { distance } from "../floor/geometry";
+import { BARRIER } from "../floor/blockage";
+import { alongLine } from "../floor/line";
 import { numbersOn } from "../floor/rooms";
+import { stepsOf } from "../floor/stairs";
 import { INPUTS } from "../floor/testing";
 import type { Camera, Rect, Size, XY } from "../floor/types";
 import { BUILD_MS, buildAt, foldAt, SHOT_MS } from "../motion/build";
@@ -8,13 +12,13 @@ import { atRest } from "../motion/flip";
 import type { Moment } from "../motion/moment";
 import { planOf } from "../motion/ways";
 import { createFlat } from "./flat";
-import { GREY } from "./look";
+import { GREY, type Look, THIN } from "./look";
 import type { Play, Shot } from "./stage";
 
 // The plan drawn by a pen that only remembers what it was asked to draw, and where.
 
 type Matrix = [number, number, number, number, number, number];
-type Stroke = { what: string; color: string; alpha: number; points: XY[] };
+type Stroke = { what: string; color: string | { stops: string[] }; alpha: number; points: XY[]; width?: number };
 
 const times = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix =>
   [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
@@ -23,7 +27,7 @@ const through = ([a, b, c, d, e, f]: Matrix, x: number, y: number): XY => ({ x: 
 function pretendPen() {
   const drawn: Stroke[] = [];
   const pictures: { picture: unknown; alpha: number; corners: XY[] }[] = [];
-  let now = { matrix: [1, 0, 0, 1, 0, 0] as Matrix, fillStyle: "", strokeStyle: "", font: "", textAlign: "start", textBaseline: "alphabetic", globalAlpha: 1, lineWidth: 1, lineCap: "butt", lineJoin: "miter", globalCompositeOperation: "source-over", imageSmoothingQuality: "low", imageSmoothingEnabled: true };
+  let now = { matrix: [1, 0, 0, 1, 0, 0] as Matrix, fillStyle: "" as Stroke["color"], strokeStyle: "" as Stroke["color"], font: "", textAlign: "start", textBaseline: "alphabetic", globalAlpha: 1, lineWidth: 1, lineCap: "butt", lineJoin: "miter", globalCompositeOperation: "source-over", imageSmoothingQuality: "low", imageSmoothingEnabled: true };
   const saved: typeof now[] = [];
   let path: XY[] = [];
   const add = (x: number, y: number) => void path.push(through(now.matrix, x, y));
@@ -43,7 +47,7 @@ function pretendPen() {
     arc: (x: number, y: number) => add(x, y),
     rect(x: number, y: number, w: number, h: number) { add(x, y); add(x + w, y + h); },
     fill: () => void drawn.push({ what: "fill", color: now.fillStyle, alpha: now.globalAlpha, points: path }),
-    stroke: () => void drawn.push({ what: "stroke", color: now.strokeStyle, alpha: now.globalAlpha, points: path }),
+    stroke: () => void drawn.push({ what: "stroke", color: now.strokeStyle, alpha: now.globalAlpha, points: path, width: now.lineWidth }),
     fillRect(x: number, y: number, w: number, h: number) { drawn.push({ what: now.globalCompositeOperation, color: now.fillStyle, alpha: now.globalAlpha, points: [through(now.matrix, x, y), through(now.matrix, x + w, y + h)] }); },
     clearRect() { drawn.length = pictures.length = 0; },
     drawImage(picture: unknown, x: number, y: number, w: number, h: number) { pictures.push({ picture, alpha: now.globalAlpha, corners: [through(now.matrix, x, y), through(now.matrix, x + w, y + h)] }); },
@@ -51,7 +55,10 @@ function pretendPen() {
     clip() {}, setLineDash() {}, putImageData() {},
     getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) }),
     createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
-    createLinearGradient: () => ({ addColorStop() {} }),
+    createLinearGradient: () => {
+      const stops: string[] = [];
+      return { stops, addColorStop: (_at: number, color: string) => void stops.push(color) };
+    },
   };
   const pen = new Proxy(own, {
     get: (_, name) => own[name as keyof typeof own] ?? now[name as keyof typeof now],
@@ -181,6 +188,35 @@ test("nothing has the color of the way out if there is none without stairs", asy
   expect(colored(drawn, GREY.wayOut).length).toBeGreaterThan(0);
 });
 
+test("the wave has its own color, because it also runs where there's no way out", async () => {
+  const colors = async (look: Look) => {
+    const { stage, drawn } = await open({ look });
+    stage.show(shotOf({ ...buildAt(SHOT_MS, normal), glow: 1, wave: plan.wave!.reach / 2 }));
+    pens = [];
+    return new Set(drawn.flatMap(({ color }) => (typeof color === "string" ? [] : color.stops.map((stop) => stop.slice(0, stop.indexOf(" /"))))));
+  };
+  expect(await colors({ ...GREY, found: "#112233" })).toEqual(new Set(["rgb(17 34 51"]));
+  expect(await colors({ ...GREY, wave: "#ffffff" })).toEqual(new Set(["rgb(255 255 255"]));
+});
+
+test("the line can have an edge, so it stands out from everything it crosses", async () => {
+  const { stage, drawn } = await open({ look: { ...GREY, lineEdge: "#fefefe" } });
+  stage.show(shotOf(atRest(plan.ways.normal)));
+  const first = (color: string) => drawn.findIndex((stroke) => stroke.what === "stroke" && stroke.color === color && stroke.points.length >= 2 && stroke.alpha === 1 && stroke.width! > GREY.lineWidth - 0.01);
+  const [edge, line] = [first("#fefefe"), first(GREY.wayOut)];
+  expect(edge).toBeGreaterThan(-1);
+  expect(edge).toBeLessThan(line); // So the line lies on top of it.
+  expect(drawn[edge].width!).toBeGreaterThan(drawn[line].width! + 0.1);
+  expect(drawn[edge].points).toEqual(drawn[line].points);
+});
+
+test("a closed exit can have its own color, if only the barrier should have the one for blocked", async () => {
+  const { stage, drawn } = await open({ look: { ...GREY, closed: "#556677" } });
+  stage.show(shotOf({ ...buildAt(SHOT_MS, normal), ways: [], light: {}, closed: { [plan.ways.normal.exit!]: 1 } }));
+  expect(colored(drawn, "#556677")).toHaveLength(1);
+  expect(colored(drawn, GREY.blocked)).toEqual([]);
+});
+
 test("an exit that is closed isn't the color of the way out anymore", async () => {
   const { stage, drawn } = await open();
   const end = buildAt(SHOT_MS, normal);
@@ -202,6 +238,38 @@ test("something in the way stands where it belongs", async () => {
   expect(stripes.points.length).toBeGreaterThan(8);
   const middle = { x: points.reduce((sum, { x }) => sum + x, 0) / points.length, y: points.reduce((sum, { y }) => sum + y, 0) / points.length };
   expect(near(middle, pixelOf(camera, blockage.at), 8)).toBe(true);
+  // From one corner to the other it's as wide as the barrier, and a bit for how thick it is.
+  const unit = distance(pixelOf(camera, blockage.at), pixelOf(camera, { x: blockage.at.x + 1, y: blockage.at.y }));
+  expect(distance(points[0], points[1]) / unit).toBeCloseTo(Math.hypot(blockage.wide, BARRIER.thick));
+});
+
+test("on the photo a way out is a square and you are a circle, so it isn't only their color", async () => {
+  const { stage, drawn } = await open();
+  const camera = stage.show(shotOf(buildAt(0, normal)))!;
+  const { seen, exits } = plan.floor;
+  const shapes = (color: string, at: XY) => colored(drawn, color).filter(({ what, points }) => what === "fill" && near({ x: (points[0].x + points.at(-1)!.x) / 2, y: (points[0].y + points.at(-1)!.y) / 2 }, pixelOf(camera, at), 16)).map(({ points }) => points.length);
+  const ways = exits.flatMap(({ isWayOut }, i) => (isWayOut ? [seen.exits[i]] : []));
+  expect(ways).toHaveLength(2);
+  for (const at of ways) expect(shapes(GREY.wayOut, at)).toEqual([2]); // Two corners are a square for this pen, one point is a circle.
+  expect(shapes(GREY.you, seen.start!)).toEqual([1]);
+});
+
+test("a picked step stays as wide as it is. The rest gets thin, but keeps its color", async () => {
+  const { stage, drawn } = await open();
+  const way = plan.ways.normal.way!;
+  const lines = (amount: number) => {
+    const camera = stage.show(shotOf(atRest(plan.ways.normal), { step: { from: 10, to: 30, amount } }))!;
+    const unit = distance(pixelOf(camera, { x: 0, y: 0 }), pixelOf(camera, { x: 1, y: 0 }));
+    const starts = [way.points[0], alongLine(way, 10).at].map((at) => pixelOf(camera, at));
+    return drawn.filter(({ what, points }) => what === "stroke" && points.length >= 2 && starts.some((at) => near(points[0], at)) && distance(points[0], points.at(-1)!) > 15 * unit)
+      .map(({ color, width, points }) => ({ color, width: width!, long: Math.round(distance(points[0], points.at(-1)!) / unit) }));
+  };
+  const [[whole], [rest, step]] = [lines(0), lines(1)];
+  expect(whole).toMatchObject({ color: GREY.wayOut, width: expect.closeTo(GREY.lineWidth) });
+  expect(step).toMatchObject({ color: GREY.wayOut, width: expect.closeTo(GREY.lineWidth), long: 20 });
+  expect(rest.color).toBe(GREY.wayOut);
+  expect(rest.width / step.width).toBeCloseTo(THIN);
+  expect(rest.long).toBeGreaterThanOrEqual(whole.long);
 });
 
 test("the rooms' numbers lie in their rooms, in the page's own font", async () => {
@@ -214,6 +282,18 @@ test("the rooms' numbers lie in their rooms, in the page's own font", async () =
   written.forEach(({ points: [at] }, i) => expect(near(at, pixelOf(camera, numbers[i].at))).toBe(true));
   stage.show(shotOf(buildAt(0, normal)));
   expect(drawn.some(({ what, alpha }) => what.startsWith("text") && alpha > 0)).toBe(false);
+});
+
+test("where a way out ends at stairs, there are steps", async () => {
+  const { stage, drawn } = await open({ look: { ...GREY, stairs: "#123456" } });
+  const camera = stage.show(shotOf(buildAt(SHOT_MS, normal)))!;
+  const steps = plan.floor.exits.flatMap((exit) => stepsOf(exit, plan.floor));
+  expect(steps.length).toBeGreaterThanOrEqual(8); // The hotel has two stairwells.
+  const lines = colored(drawn, "#123456");
+  expect(lines).toHaveLength(steps.length);
+  lines.forEach(({ points: [a, b] }, i) => expect(near(a, pixelOf(camera, steps[i].a)) && near(b, pixelOf(camera, steps[i].b))).toBe(true));
+  stage.show(shotOf(buildAt(0, normal)));
+  expect(colored(drawn, "#123456")).toEqual([]); // On the photo they're printed.
 });
 
 test("the hallways can have their own color", async () => {

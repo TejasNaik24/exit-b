@@ -4,7 +4,7 @@ import type { Hand } from "./hand";
 
 const hand = {
   press: vi.fn(), drag: vi.fn(), release: vi.fn(), cancel: vi.fn(), wheel: vi.fn(), step: vi.fn(),
-  isDragging: vi.fn(() => false), isHome: vi.fn(() => true), next: vi.fn(),
+  isDragging: vi.fn(() => false), isHome: vi.fn(() => true), view: vi.fn(), next: vi.fn(),
 } satisfies Hand;
 const wake = vi.fn();
 

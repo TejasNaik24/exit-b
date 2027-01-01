@@ -10,10 +10,10 @@ const HOME: View = { turn: 0, tilt: 0.58, zoom: 1, focus: { x: 50, y: 30 } };
 const MIDDLE: XY = { x: 940, y: 450 };
 
 /** A hand with a screen that draws every 16 ms, like the real one. */
-function start({ still = false, home = HOME }: { still?: boolean; home?: View } = {}) {
-  const hand = createHand({ home, floor: FLOOR, still });
+function start({ still = false, home = HOME, from = home }: { still?: boolean; home?: View; from?: View } = {}) {
+  const hand = createHand({ home, from, floor: FLOOR, still });
   const cameraOf = (view: View) => fitCamera(cornersOf({ width: FLOOR.width, height: FLOOR.depth }), view, SCREEN, FREE, home);
-  let view = home;
+  let view = from;
   let now = 0;
   let isMoving = false;
   let isCalm = true;
@@ -289,6 +289,30 @@ describe("going home", () => {
     click({ x: MIDDLE.x + 40, y: MIDDLE.y });
     it.rest();
     expect(it.view).toEqual(view);
+  });
+});
+
+describe("a new floor", () => {
+  const home: View = { ...HOME, focus: { x: 20, y: 10 } };
+  const from: View = { turn: 0.8, tilt: 0.3, zoom: 3, focus: { x: 70, y: 40 } };
+
+  test("starts where the last one was looked at, and goes home from there", () => {
+    const it = start({ home, from });
+    expect(it.hand.isHome()).toBe(true); // It's on its way.
+    it.frame(1);
+    expect(it.view.turn).toBeCloseTo(from.turn, 1);
+    expect(it.view.tilt).toBeCloseTo(from.tilt, 1);
+    expect(it.view.zoom).toBeCloseTo(from.zoom, 1);
+    near(it.view.focus, from.focus, 1);
+    it.rest();
+    expect(it.view).toEqual(home);
+  });
+
+  test("is home at once for someone who wants less movement", () => {
+    const it = start({ home, from, still: true });
+    it.frame();
+    expect(it.view).toEqual(home);
+    expect(it.isMoving).toBe(false);
   });
 });
 

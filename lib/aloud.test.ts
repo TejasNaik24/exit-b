@@ -41,6 +41,10 @@ describe("on the floor", () => {
     expect(floor("sample/hotel", { isBlocked: true, noStairs: false })).toMatch(/^Exit A is blocked\. This way to Exit B\. Start facing the map on the wall\. Go right\. /);
   });
 
+  test("it says after which room to turn", () => {
+    expect(floor("sample/hotel", { isBlocked: true, noStairs: false })).toMatch(/Turn right after 320\. Pass .* Turn right after 335\. You’re at the exit\. Take the stairs\.$/);
+  });
+
   test("on the landing page it's the same, with the directions that came with the page", () => {
     const { hotel, office } = SAMPLE_ANSWERS;
     for (const [answer, says] of [["normal", normal], ["blocked", { isBlocked: true, noStairs: false }], ["noStairs", { isBlocked: false, noStairs: true }]] as const) {

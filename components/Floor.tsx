@@ -2,11 +2,12 @@
 
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { behindTop, edgesOf, fitCamera, floorAt, photoBox, project } from "@/lib/floor/camera";
-import { isInside } from "@/lib/floor/geometry";
+import { distance, isInside } from "@/lib/floor/geometry";
 import { atDoor, barrierBox, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
 import { firstMark, moveMark } from "@/lib/floor/mark";
 import { edgeOf, numbersOn } from "@/lib/floor/rooms";
 import { type FloorSign, isMust, signsOn, youAt } from "@/lib/floor/signs";
+import { stepsOf } from "@/lib/floor/stairs";
 import { stepAt, stretchOf } from "@/lib/floor/steps";
 import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
 import { reachedAt } from "@/lib/floor/wave";
@@ -80,6 +81,7 @@ const HOME: View = { turn: 0, tilt: 0.58, zoom: 1, focus: { x: 50, y: 30 } };
 // Pixels that no sign may cover, around where you stand and where a line ends.
 const DOT = 26;
 const TIP = 16;
+const AIR = 4; // Between the line and a sign.
 
 /** The floor in 3D, as big as its space, with its signs. */
 export function Floor({
@@ -92,11 +94,15 @@ export function Floor({
   const sizes = useRef(new Map<string, Size>());
   const stage = useRef<{ director: Director; wake(): void; cover(isCovered: boolean): void } | null>(null);
   const hand = useRef<Hand | null>(null);
-  /** How it was seen in the last picture. */
+  /** The hand that turned this floor last. Someone who comes back finds it like that, and after a change it goes home from there. */
+  const lastHand = useRef<{ plan: Plan; view?: Partial<View>; hand: Hand } | null>(null);
+  const toldHome = useRef(true);
+  /** How it was seen in the last picture. That one stays until the next is there, so this does too. */
   const sight = useRef<{ camera: Camera; screen: Size } | null>(null);
   /** Where someone might be, while they haven't said it yet. */
   const mark = useRef<XY | null>(null);
   const hasStood = useRef(false);
+  const hasJustStood = useRef(false);
   const [says, setSays] = useState<Says>({ isBlocked, noStairs, isClosed: isBlocked });
 
   // In the photo everything is somewhere else, so there nobody can point at anything.
@@ -114,6 +120,12 @@ export function Floor({
     const camera = fitCamera(edgesOf(plan.floor, fitted.wallHeight), { ...HOME, turn, tilt }, USUAL, { x: 0, y: 0, ...USUAL });
     return numbersOn(plan, (wall) => behindTop(camera, fitted.wallHeight, wall));
   }, [plan, hasNumbers, fitted, turn, tilt]);
+  /** What signs leave free if they can, apart from the line: numbers, doors and the steps of stairs. */
+  const thin = useMemo(() => [
+    ...numbers.map(edgeOf),
+    ...(numbers.length === 0 ? [] : plan.floor.doors.map(({ at, angle, width }) => [-0.5, 0.5].map((share) => ({ x: at.x + Math.cos(angle) * width * share, y: at.y + Math.sin(angle) * width * share })))),
+    ...(fitted.stairs ? plan.floor.exits.flatMap((exit) => stepsOf(exit, plan.floor)).map(({ a, b }) => [a, b]) : []),
+  ], [plan, numbers, fitted]);
   const signs = useMemo(() => {
     const all = signsOn(plan, says.noStairs ? plan.stepFree : plan.ways, says.isClosed, hasBlockedSign);
     return [...(isAsking ? [youAt({ x: 0, y: 0 })] : []), ...(numbers.length > 0 ? all.filter(({ kind }) => kind !== "room") : all)];
@@ -162,10 +174,15 @@ export function Floor({
     const clear = (pixel: XY | null, size: number): Rect[] => (pixel ? [{ x: pixel.x - size / 2, y: pixel.y - size / 2, width: size, height: size }] : []);
     const lines = [ways.normal, ways.blocked].flatMap(({ way }) => (way ? [way.points] : []));
     const barrier = ways.blocked.blockage && barrierBox(ways.blocked.blockage, plan.floor.halfWidth, fitted.wallHeight, camera, screen);
+    /** Half of the line as it's drawn, in pixels. */
+    const half = ([{ x, y }]: XY[]) => {
+      const [here, there] = [on({ x, y }), on({ x: x + 1, y })];
+      return (Math.max(4, here && there ? fitted.lineWidth * distance(here, there) : 0) / 2) + AIR;
+    };
     const placed = placeLabels(labels, {
       free: spacesOf(space.current!).all,
       keepClear: [...clear(you && on(you), DOT), ...lines.flatMap((points) => clear(on(points[points.length - 1]), TIP)), ...(barrier ? [barrier] : [])],
-      lines: [...lines, ...numbers.map(edgeOf)].map((points) => points.flatMap((point) => on(point) ?? [])),
+      lines: [...lines.map((points) => ({ points, half: half(points) })), ...thin.map((points) => ({ points, half: 0 }))].map((line) => ({ ...line, points: line.points.flatMap((point) => on(point) ?? []) })),
       before,
     });
     for (const element of layer.current!.children as HTMLCollectionOf<HTMLElement>) {
@@ -203,9 +220,8 @@ export function Floor({
     const { fontWeight: weight, fontFamily: family } = getComputedStyle(space.current!);
     let frame = director.next(0);
     let before: Placed[] = [];
-    sight.current = null;
     let [isTurning, isSettled] = [false, true];
-    const told: { ready: boolean; photo: boolean | null; finding: boolean; built: boolean; home: boolean } = { ready: false, photo: null, finding: false, built: false, home: true };
+    const told: { ready: boolean; photo: boolean | null; finding: boolean; built: boolean } = { ready: false, photo: null, finding: false, built: false };
     const { wake, cover, leave } = theater.perform({
       play: { floor: plan.floor, photo, size: plan.size, light, wave: plan.wave, look: fitted, numbers, font: { weight, family } },
       direct(_, passed) {
@@ -217,7 +233,7 @@ export function Floor({
         const wasTurning = isTurning;
         isTurning = held ? !held.isCalm : false;
         isSettled = (wasTurning && !isTurning) || (frame.isStill && !held?.isMoving);
-        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim, mark: mark.current, ...aimed, view: held?.view ?? aimed.view, again: frame.isMoving || Boolean(held?.isMoving) };
+        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim, mark: mark.current, ...aimed, view: held?.view ?? hand.current?.view() ?? aimed.view, again: frame.isMoving || Boolean(held?.isMoving) };
       },
       drawn(camera, _, screen) {
         sight.current = camera && { camera, screen };
@@ -228,8 +244,8 @@ export function Floor({
           tellCamera(camera, screen);
         }
         const isHome = hand.current?.isHome() ?? true;
-        if (isHome !== told.home) tellTurned(isHome);
-        told.home = isHome;
+        if (isHome !== toldHome.current) tellTurned(isHome);
+        toldHome.current = isHome;
         if (!told.ready && camera) tell("ready");
         if (camera && frame.isPhoto !== told.photo) tellPhoto((told.photo = frame.isPhoto));
         if (!told.finding && frame.isFinding) tell("finding");
@@ -267,13 +283,18 @@ export function Floor({
 
   const isTurnable = canTurn !== undefined;
   const takeHand = useEffectEvent(() => {
+    const last = lastHand.current;
+    if (last?.plan === plan && last.view === view) return last.hand;
     const { width, depth } = plan.floor.straight;
-    return createHand({ home: aim().home, floor: { width, depth }, still: matchMedia("(prefers-reduced-motion: reduce)").matches });
+    const made = createHand({ home: aim().home, from: last?.hand.view(), floor: { width, depth }, still: matchMedia("(prefers-reduced-motion: reduce)").matches });
+    lastHand.current = { plan, view, hand: made };
+    return made;
   });
   useEffect(() => {
     if (!isTurnable) return;
     hand.current = takeHand();
     return () => {
+      hand.current?.cancel();
       hand.current = null;
     };
   }, [plan, view, isTurnable]);
@@ -282,7 +303,7 @@ export function Floor({
   }, [plan, view, canTurn]);
 
   const stepUnder = useEffectEvent((pixel: XY | null) => {
-    return pixel && sight.current && rest.way && stepAt(pixel, rest.way, sight.current.camera, sight.current.screen);
+    return pixel && sight.current && rest.way && stepAt(pixel, rest.way, sight.current.camera, sight.current.screen, fitted.lineWidth / 2);
   });
   /** null outside of the building. */
   const placeUnder = useEffectEvent((pixel: XY | null) => {
@@ -295,14 +316,20 @@ export function Floor({
   };
   const stand = useEffectEvent((place: XY | null) => {
     if (!place) return;
-    hasStood.current = true;
+    hasStood.current = hasJustStood.current = true;
     onStand?.(place);
   });
   const point = useEffectEvent((pixel: XY | null) => (isAsking ? moveTo(placeUnder(pixel)) : onPoint?.(stepUnder(pixel))));
-  const press = useEffectEvent((pixel: XY) => (isAsking ? stand(placeUnder(pixel)) : onPress?.(stepUnder(pixel))));
+  const press = useEffectEvent((pixel: XY, isSecond: boolean) => {
+    // A double-click says "here" with its first half. The second half isn't about the way that starts there.
+    if (isSecond && hasJustStood.current) return;
+    hasJustStood.current = false;
+    if (isAsking) stand(placeUnder(pixel));
+    else onPress?.(stepUnder(pixel));
+  });
   const hears = isTouchable && (isAsking || onPoint !== undefined || onPress !== undefined);
   useEffect(() => {
-    if (hears) return watchPointer(space.current!, { over: (pixel) => point(pixel), press: (pixel) => press(pixel) });
+    if (hears) return watchPointer(space.current!, { over: (pixel) => point(pixel), press: (pixel, isSecond) => press(pixel, isSecond) });
   }, [hears]);
   const type = useEffectEvent((event: KeyboardEvent) => {
     const key = markKey(event);
