@@ -4,7 +4,8 @@ import type { Sign } from "../sign/schema";
 import { SIGN_KEYS, SIGN_LISTS, type Piece, type ReadEvent } from "./events";
 import { nothingYet, take } from "./found";
 import { readingAt, replay, timetable } from "./replay";
-import { ASSUMED_RHYTHM } from "./rhythm";
+import { SLOW_RHYTHM } from "./fixtures/google";
+import { LIVE_RHYTHM } from "./liveRhythm";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -43,22 +44,27 @@ describe("replay", () => {
     }
   });
 
-  test.each([5, 50, 120])("takes exactly %i seconds, with the thinking first", async (seconds) => {
+  // In the real reading the one heading came after 5.6 of 10 seconds, and the answer in the last 3.6.
+  test.each([
+    [5, 2.8, 1.8],
+    [10, 5.6, 3.6],
+    [50, 5.6, 3.6],
+    [120, 5.6, 3.6],
+  ])("takes exactly %i seconds, in the rhythm of the real reading", async (seconds, thought, writing) => {
     const heard = await play(sign, seconds);
     expect(heard[0].at).toBe(0);
     expect(heard.at(-1)!.at).toBeCloseTo(seconds, 1);
     const first = heard.find(({ event }) => isPiece(event))!;
-    expect(first.at / seconds).toBeGreaterThan(0.77);
-    expect(first.at / seconds).toBeLessThan(0.82);
+    expect(first.at).toBeCloseTo(seconds - writing, 0);
     const thoughts = heard.filter(({ event }) => event.type === "thinking");
-    expect(thoughts.map(({ at }) => at / seconds)).toEqual(ASSUMED_RHYTHM.thoughts.map(({ at }) => expect.closeTo(at, 2)));
+    expect(thoughts.map(({ at }) => at)).toEqual([expect.closeTo(thought, 1)]);
     // The parts come one after another, not in one lump.
     const times = new Set(heard.filter(({ event }) => isPiece(event)).map(({ at }) => at));
     expect(times.size).toBeGreaterThan(20);
   });
 
   test("shows no heading, unless it's given one for this sign", async () => {
-    const rhythm = { ...ASSUMED_RHYTHM, thoughts: [{ at: 0.1, heading: "From another sign" }, { at: 0.2, heading: null }, { at: 0.3, heading: null }] };
+    const rhythm = { ...LIVE_RHYTHM, thoughts: [{ at: 0.1, heading: "From another sign" }, { at: 0.2, heading: null }, { at: 0.3, heading: null }] };
     const thinking = async (headings?: string[]) =>
       (await play(sign, 5, { rhythm, headings })).filter(({ event }) => event.type === "thinking").map(({ event }) => event);
     expect(await thinking()).toEqual(Array(3).fill({ type: "thinking", heading: null }));
@@ -98,7 +104,7 @@ describe("replay", () => {
     const types: string[] = [];
     let over = false;
     const done = (async () => {
-      for await (const event of replay(sign, 50, { signal: stop.signal })) types.push(event.type);
+      for await (const event of replay(sign, 50, { signal: stop.signal, rhythm: SLOW_RHYTHM })) types.push(event.type);
       over = true;
     })();
     await vi.advanceTimersByTimeAsync(20_000);
@@ -132,23 +138,23 @@ describe("replay", () => {
 });
 
 describe("readingAt", () => {
-  const plan = timetable(sign);
+  const plan = timetable(sign, 50);
 
   test("knows what has been found at any time, and forgets it again when time goes back", () => {
-    expect(readingAt(plan, 50, -1)).toEqual(nothingYet);
-    expect(readingAt(plan, 50, 20_000)).toMatchObject({ step: "thinking", parts: [] });
-    const [early, late] = [readingAt(plan, 50, 42_000), readingAt(plan, 50, 48_000)];
+    expect(readingAt(plan, -1)).toEqual(nothingYet);
+    expect(readingAt(plan, 20_000)).toMatchObject({ step: "thinking", parts: [] });
+    const [early, late] = [readingAt(plan, 47_500), readingAt(plan, 49_000)];
     expect(early.step).toBe("finding");
     expect(late.parts.length).toBeGreaterThan(early.parts.length);
     expect(late.parts.slice(0, early.parts.length).map(({ key }) => key)).toEqual(early.parts.map(({ key }) => key));
-    expect(readingAt(plan, 50, 42_000)).toEqual(early);
-    expect(readingAt(plan, 50, 50_000)).toMatchObject({ step: "done", sign });
+    expect(readingAt(plan, 47_500)).toEqual(early);
+    expect(readingAt(plan, 50_000)).toMatchObject({ step: "done", sign });
   });
 
   test("is the same as what a page sees that listens the whole time", async () => {
     let seen = nothingYet;
     for (const { at, event } of await play(sign, 50)) seen = take(seen, event, at * 1000);
-    const known = readingAt(plan, 50, Infinity);
+    const known = readingAt(plan, Infinity);
     expect(known.parts.map(({ key }) => key)).toEqual(seen.parts.map(({ key }) => key));
     known.parts.forEach(({ at }, i) => expect(Math.abs(at - seen.parts[i].at)).toBeLessThan(60));
   });

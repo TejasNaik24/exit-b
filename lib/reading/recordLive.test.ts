@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { startFakeGemini, type Mode } from "../../scripts/fake-gemini";
 import { reading } from "../sign/fixtures/readings";
-import { ASSUMED_RHYTHM, rhythmFrom, type Recorded } from "./rhythm";
+import { SLOW_RHYTHM } from "./fixtures/google";
+import { rhythmFrom, type Recorded } from "./rhythm";
 
 // Runs the script as it will be run, but against the pretend Gemini and with the fake key. Both are set for every run
 // here, and what is set wins over .env.local.
@@ -22,7 +23,7 @@ beforeEach(async () => {
   asked = [];
   folder = mkdtempSync(join(tmpdir(), "record-live-"));
   writeFileSync(join(folder, "photo.jpg"), photo);
-  gemini = await startFakeGemini({ port: 0, rhythm: ASSUMED_RHYTHM, log: (line) => asked.push(line) });
+  gemini = await startFakeGemini({ port: 0, rhythm: SLOW_RHYTHM, log: (line) => asked.push(line) });
 });
 afterEach(async () => {
   await gemini.stop();

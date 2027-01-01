@@ -2,7 +2,8 @@ import type { Sign } from "../sign/schema";
 import { lastEvent, SIGN_KEYS, SIGN_LISTS, thinkingEvent, type ReadEvent } from "./events";
 import { nothingYet, type Reading, take } from "./found";
 import { createPieceReader } from "./pieces";
-import { ASSUMED_RHYTHM, cut, type Rhythm } from "./rhythm";
+import { LIVE_RHYTHM } from "./liveRhythm";
+import { cut, type Rhythm, stretch } from "./rhythm";
 
 type Options = {
   rhythm?: Rhythm;
@@ -14,27 +15,28 @@ type Options = {
   burst?: boolean;
 };
 
-/** Each `at` is a share of the whole time. */
+/** Each `at` is in milliseconds. */
 type Timetable = { at: number; event: ReadEvent }[];
 
 /** Plays a checked reading with the events of a live one, without asking Gemini. An abort ends it at once. */
 export async function* replay(sign: Sign, seconds: number, { signal, ...options }: Options & { signal?: AbortSignal } = {}): AsyncGenerator<ReadEvent> {
   const began = performance.now();
-  for (const { at, event } of timetable(sign, options)) {
+  for (const { at, event } of timetable(sign, seconds, options)) {
     // Counted from the start, so a page that was asleep catches up.
-    await wait(began + at * seconds * 1000 - performance.now(), signal);
+    await wait(began + at - performance.now(), signal);
     if (signal?.aborted) return;
     yield event;
   }
 }
 
 /** What has been found `ms` after the start. Time can also go back, for a page that follows the scroll position. */
-export function readingAt(plan: Timetable, seconds: number, ms: number): Reading {
-  return plan.reduce((reading, { at, event }) => (at * seconds * 1000 <= ms ? take(reading, event, at * seconds * 1000) : reading), nothingYet);
+export function readingAt(plan: Timetable, ms: number): Reading {
+  return plan.reduce((reading, { at, event }) => (at <= ms ? take(reading, event, at) : reading), nothingYet);
 }
 
 /** Everything that happens in a reading, and when. */
-export function timetable(sign: Sign, { rhythm = ASSUMED_RHYTHM, headings = [], thinking = true, burst = false }: Options = {}): Timetable {
+export function timetable(sign: Sign, seconds: number, { rhythm: recorded = LIVE_RHYTHM, headings = [], thinking = true, burst = false }: Options = {}): Timetable {
+  const rhythm = stretch(recorded, seconds);
   // The checked sign has its parts in another order, and two more that Gemini never wrote.
   const answer = JSON.stringify(Object.fromEntries(SIGN_KEYS.map((key) => [key, sign[key]])));
   const middle: Timetable = [];
@@ -48,7 +50,8 @@ export function timetable(sign: Sign, { rhythm = ASSUMED_RHYTHM, headings = [], 
   middle.sort((a, b) => a.at - b.at);
   if (!thinking) middle.forEach((each, i) => (each.at = i / middle.length));
   if (burst) middle.forEach((each) => (each.at = 1));
-  return [{ at: 0, event: { type: "start" } }, ...middle, { at: 1, event: lastEvent(sign) }];
+  const shares: Timetable = [{ at: 0, event: { type: "start" } }, ...middle, { at: 1, event: lastEvent(sign) }];
+  return shares.map(({ at, event }) => ({ at: at * seconds * 1000, event }));
 }
 
 /** An abort ends it at once, too. */

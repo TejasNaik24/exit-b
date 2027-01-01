@@ -5,26 +5,17 @@ export type Recorded = { at: number; event: unknown };
 
 /** When things happen in a reading. Each `at` is a share of its total time. */
 export type Rhythm = {
+  /** How long the reading took. */
+  seconds: number;
   /** `heading` is as Gemini wrote it, so it can be too long to show. Null if it isn't known. */
   thoughts: { at: number; heading: string | null }[];
   /** How much of the answer has arrived by then, as a share of all its characters. Any rest comes at the end. */
   text: [at: number, share: number][];
 };
 
-const WRITING_STARTS = 0.78;
-const STEPS = 100;
-
-/** A guess until the real recording exists: the long saved readings were about 78% thinking. */
-export const ASSUMED_RHYTHM: Rhythm = {
-  thoughts: [0.04, 0.17, 0.3, 0.43, 0.56, 0.69].map((at) => ({ at, heading: null })),
-  text: Array.from({ length: STEPS }, (_, i) => [
-    WRITING_STARTS + ((1 - WRITING_STARTS) * i) / STEPS,
-    (i + 1) / STEPS,
-  ]),
-};
-
 export function rhythmFrom(recording: Recorded[]): Rhythm {
-  const total = recording.at(-1)?.at || 1;
+  const end = recording.at(-1)?.at ?? 0;
+  const total = end || 1;
   const thoughts: Rhythm["thoughts"] = [];
   const text: Rhythm["text"] = [];
   let at = 0;
@@ -36,7 +27,20 @@ export function rhythmFrom(recording: Recorded[]): Rhythm {
     if (words?.from === "thought") think(words.text);
     if (words?.from === "answer" && words.text) text.push([at, (length += words.text.length)]);
   }
-  return { thoughts, text: text.map(([when, sofar]) => [when, sofar / length]) };
+  return { seconds: end / 1000, thoughts, text: text.map(([when, sofar]) => [when, sofar / length]) };
+}
+
+/**
+ * The same rhythm for a reading of another length. A longer one begins and ends like the recorded one, and only the wait in
+ * between grows: writing the answer never takes more than a few seconds. A shorter one is the same, only faster.
+ */
+export function stretch({ seconds: recorded, thoughts, text }: Rhythm, seconds: number): Rhythm {
+  const scale = Math.min(1, recorded / seconds);
+  return {
+    seconds,
+    thoughts: thoughts.map(({ at, heading }) => ({ at: at * scale, heading })),
+    text: text.map(([at, share]) => [1 - (1 - at) * scale, share]),
+  };
 }
 
 /** Cuts a text into the parts that would arrive in this rhythm. */

@@ -92,7 +92,7 @@ describe("a good reading", () => {
   });
 
   test("the whole answer can be inside step.start", async () => {
-    const all = googleEvents(text, { rhythm: { thoughts: [], text: [[0.5, 1]] } });
+    const all = googleEvents(text, { rhythm: { seconds: 1, thoughts: [], text: [[0.5, 1]] } });
     expect(all.filter(({ event }) => event.event_type === "step.delta")).toEqual([]);
     const { result, events } = await read([stream(all)]);
     expect(result).toEqual(sign);

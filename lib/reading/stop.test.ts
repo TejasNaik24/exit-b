@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { startFakeGemini } from "../../scripts/fake-gemini";
 import { liveRead, ReadError } from "./live";
-import { ASSUMED_RHYTHM } from "./rhythm";
+import { SLOW_RHYTHM } from "./fixtures/google";
 
 // Node holds the link from a request to its stop signal only loosely, and can lose it when it cleans up memory. Over a
 // long reading that happens many times. Here it's forced, over a real connection to the pretend Gemini.
@@ -17,7 +17,7 @@ let gemini: Awaited<ReturnType<typeof startFakeGemini>>;
 let log: string[];
 beforeEach(async () => {
   log = [];
-  gemini = await startFakeGemini({ port: 0, rhythm: ASSUMED_RHYTHM, log: (line) => log.push(line) });
+  gemini = await startFakeGemini({ port: 0, rhythm: SLOW_RHYTHM, log: (line) => log.push(line) });
   vi.stubEnv("GOOGLE_GEMINI_BASE_URL", gemini.url);
   vi.stubEnv("GEMINI_API_KEY", "fake");
 });

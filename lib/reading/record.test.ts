@@ -65,6 +65,7 @@ describe("strip", () => {
 
 describe("describeRecording", () => {
   const rhythm: Rhythm = {
+    seconds: 50,
     thoughts: [{ at: 0.1, heading: "Finding the marker" }, { at: 0.4, heading: "x".repeat(60) }],
     text: [[0.6, 0.25], [0.7, 0.5], [0.9, 1]],
   };

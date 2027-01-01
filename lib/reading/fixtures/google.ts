@@ -1,5 +1,5 @@
 import type { GoogleEvent } from "../google";
-import { ASSUMED_RHYTHM, cut, type Rhythm } from "../rhythm";
+import { cut, type Rhythm } from "../rhythm";
 
 // What Google sends while Gemini reads a sign, written after its docs (aistudio.google.com/docs/streaming and
 // /thinking). For the tests and for the pretend Gemini.
@@ -13,6 +13,16 @@ export const HEADINGS = [
   "Double-checking the exits",
 ];
 
+const WRITING_STARTS = 0.78;
+const STEPS = 100;
+
+/** Made up, for tests with many headings: a slow reading that thinks for most of the time and then writes evenly. */
+export const SLOW_RHYTHM: Rhythm = {
+  seconds: 120,
+  thoughts: [0.04, 0.17, 0.3, 0.43, 0.56, 0.69].map((at) => ({ at, heading: null })),
+  text: Array.from({ length: STEPS }, (_, i) => [WRITING_STARTS + ((1 - WRITING_STARTS) * i) / STEPS, (i + 1) / STEPS]),
+};
+
 export type Timed = { at: number; event: GoogleEvent };
 
 /** Google's events for one answer. `at` is a share of the total time. */
@@ -25,7 +35,7 @@ export function googleEvents(
     status?: string;
   } = {},
 ): Timed[] {
-  const { rhythm = ASSUMED_RHYTHM, headings = HEADINGS, status = "completed" } = options;
+  const { rhythm = SLOW_RHYTHM, headings = HEADINGS, status = "completed" } = options;
   const words = [
     ...rhythm.thoughts.map(({ at, heading }, i) => ({
       at,
@@ -38,8 +48,10 @@ export function googleEvents(
   const events: Timed[] = [];
   const push = (at: number, event: object) => events.push({ at, event: event as GoogleEvent });
   const interaction = { id: "v1_pretend", object: "interaction", model: "gemini-helium" };
-  push(0, { event_type: "interaction.created", interaction: { ...interaction, status: "in_progress" } });
-  push(0, { event_type: "interaction.status_update", interaction_id: interaction.id, status: "in_progress" });
+  // In the real recording nothing at all came before the first thought.
+  const first = words[0]?.at ?? 0;
+  push(first, { event_type: "interaction.created", interaction: { ...interaction, status: "in_progress" } });
+  push(first, { event_type: "interaction.status_update", interaction_id: interaction.id, status: "in_progress" });
 
   let index = -1;
   let open: string | null = null;

@@ -3,7 +3,7 @@ import { MODES, startFakeGemini, type Mode } from "../../scripts/fake-gemini";
 import { reading } from "../sign/fixtures/readings";
 import type { ReadEvent } from "./events";
 import { liveRead, ReadError } from "./live";
-import { ASSUMED_RHYTHM } from "./rhythm";
+import { SLOW_RHYTHM } from "./fixtures/google";
 
 // The app's own reading against the pretend Gemini, over a real socket and with the real @google/genai package.
 
@@ -15,7 +15,7 @@ let lines: string[];
 
 beforeEach(async () => {
   lines = [];
-  gemini = await startFakeGemini({ port: 0, rhythm: ASSUMED_RHYTHM, log: (line) => lines.push(line) });
+  gemini = await startFakeGemini({ port: 0, rhythm: SLOW_RHYTHM, log: (line) => lines.push(line) });
   vi.stubEnv("GOOGLE_GEMINI_BASE_URL", gemini.url);
   vi.stubEnv("GEMINI_API_KEY", "fake");
 });

@@ -14,5 +14,5 @@ test("the browser's files need nothing but each other", () => {
     }
   };
   for (const file of ["events", "pieces", "replay", "request", "rhythm"]) visit(file);
-  expect([...seen].sort()).toEqual(["events", "found", "google", "pieces", "replay", "request", "rhythm"]);
+  expect([...seen].sort()).toEqual(["events", "found", "google", "liveRhythm", "pieces", "replay", "request", "rhythm"]);
 });

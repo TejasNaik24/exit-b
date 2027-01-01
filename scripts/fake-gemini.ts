@@ -1,11 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SIGN_KEYS } from "../lib/reading/events";
 import { googleEvents, type Timed } from "../lib/reading/fixtures/google";
 import { wordsIn, type GoogleEvent } from "../lib/reading/google";
-import { ASSUMED_RHYTHM, rhythmFrom, type Recorded, type Rhythm } from "../lib/reading/rhythm";
+import { LIVE_RHYTHM } from "../lib/reading/liveRhythm";
+import { type Rhythm, stretch } from "../lib/reading/rhythm";
 import { ALL, reading } from "../lib/sign/fixtures/readings";
 import { fail } from "./lib/env";
 
@@ -30,18 +30,11 @@ export type Mode = keyof typeof MODES;
 type Setting = { sign: string; seconds: number; mode: Mode };
 
 const FAKE_KEY = "fake";
-const RECORDING = "lib/reading/fixtures/hotel-live.json";
-
-/** The rhythm of the real recording, once there is one. */
-function bestRhythm(): Rhythm {
-  if (!existsSync(RECORDING)) return ASSUMED_RHYTHM;
-  return rhythmFrom(JSON.parse(readFileSync(RECORDING, "utf8")) as Recorded[]);
-}
 
 export async function startFakeGemini(
   options: { port?: number; rhythm?: Rhythm; log?: (line: string) => void } = {},
 ) {
-  const { port = 4010, rhythm = bestRhythm(), log = console.log } = options;
+  const { port = 4010, rhythm = LIVE_RHYTHM, log = console.log } = options;
   let setting: Setting = { sign: "second/01", seconds: 50, mode: "ok" };
   let count = 0;
 
@@ -67,7 +60,7 @@ export async function startFakeGemini(
     if (mode === "daily_limit") return refuse(response, 429, ...DAILY_LIMIT);
 
     response.writeHead(200, { "content-type": "text/event-stream" });
-    for (const { at, event } of eventsFor(sign, mode, secondTry, rhythm)) {
+    for (const { at, event } of eventsFor(sign, mode, secondTry, stretch(rhythm, seconds))) {
       const wait = began + at * seconds * 1000 - performance.now();
       if (wait > 0) await sleep(wait, null, { signal: gone.signal });
       response.write(`event: ${event.event_type}\ndata: ${JSON.stringify(event)}\n\n`);
