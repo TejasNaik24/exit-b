@@ -10,10 +10,11 @@ const play = {} as Play;
 const shot = { again: false } as unknown as Shot & { again: boolean };
 
 function pretendStage() {
-  return { load: vi.fn(async () => {}), resize: vi.fn(), show: vi.fn((): Camera | null => camera), clear: vi.fn(), dispose: vi.fn() };
+  return { load: vi.fn(async () => {}), resize: vi.fn(), show: vi.fn((): Camera | null => camera), cost: vi.fn(() => work), clear: vi.fn(), dispose: vi.fn() };
 }
 type Chip = { onLost(): void; onRestored(): void };
 
+let work = 5; // ms the computer needs for one picture.
 let stages: (ReturnType<typeof pretendStage> & { chip: Chip })[];
 let flat: ReturnType<typeof pretendStage>;
 const createFlat = vi.fn(() => flat);
@@ -26,6 +27,7 @@ const file = { createStage };
 const host = { getBoundingClientRect: () => ({ width: 800, height: 600 }) } as HTMLElement;
 
 beforeEach(() => {
+  work = 5;
   stages = [];
   flat = pretendStage();
   createStage.mockClear();
@@ -215,9 +217,10 @@ describe("when the graphics chip goes away", () => {
 });
 
 describe("on a slow computer", () => {
-  /** Something moves all the time, and every picture takes `gap` ms. */
-  async function move(gap: (picture: number) => number, { again = true, sharpness = 2 } = {}) {
+  /** Something moves all the time, and a picture comes every `gap` ms. `cost`: how long the computer really works on one. */
+  async function move(gap: (picture: number) => number, { again = true, sharpness = 2, cost = gap(1) } = {}) {
     let pictures = 0;
+    work = cost;
     vi.stubGlobal("devicePixelRatio", sharpness);
     vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => setTimeout(() => run(performance.now()), gap(pictures++)));
     const theater = createTheater({ loadStage: async () => file, createFlat, canDraw: () => true });
@@ -268,6 +271,22 @@ describe("on a slow computer", () => {
     await later(20_000);
     expect(pixels()).toEqual({ width: 1600, height: 1200 });
     expect(states).toEqual(["ready"]);
+  });
+
+  // Chrome does this to a page that nobody can see, even while `visibilityState` still says "visible".
+  test.each([1000, 333, 100])("doesn't mistake a page that the browser slows down for a slow computer, with a picture every %i ms", async (gap) => {
+    const { states } = await move(() => gap, { cost: 4 });
+    await later(60_000);
+    expect(pixels()).toEqual({ width: 1600, height: 1200 });
+    expect(states).toEqual(["ready"]);
+  });
+
+  test("still finds out that a computer is slow after the page was slowed down", async () => {
+    const { states } = await move(() => 1000, { cost: 4 });
+    await later(20_000);
+    work = 90;
+    await later(30_000);
+    expect(states).toEqual(["ready", "flat"]);
   });
 
   test("doesn't mistake standing still for being slow", async () => {

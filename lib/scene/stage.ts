@@ -62,6 +62,8 @@ export type Stage = {
   resize(screen: Size, pixels: Size): void;
   /** Draws it right now. Use the camera it gives back for labels and clicks. null if nothing is loaded or the chip is gone. */
   show(shot: Shot): Camera | null;
+  /** Draws it a few times and waits for the chip each time. Returns how many ms one picture really takes. It stops everything else, so ask only if you have to. */
+  cost(shot: Shot): number;
   /** Empties it, for a page that shows no floor. */
   clear(): void;
   dispose(): void;
@@ -133,7 +135,7 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
     return Promise.resolve(old?.prepared).then(() => old?.dispose());
   };
 
-  return {
+  const stage: Stage = {
     clear: () => void clear(),
     async load(play) {
       void clear();
@@ -159,6 +161,17 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
       renderer.render(scene, eye);
       return camera;
     },
+    cost(shot) {
+      const gl = renderer.getContext();
+      const pixel = new Uint8Array(4);
+      const times = [0, 1, 2].map(() => {
+        const began = performance.now();
+        // The browser only lets go of a pixel once the chip is done. Without that, we'd measure how fast we can ask.
+        if (stage.show(shot)) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return performance.now() - began;
+      });
+      return times.sort((p, q) => p - q)[1];
+    },
     dispose() {
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
@@ -169,6 +182,7 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
       });
     },
   };
+  return stage;
 }
 
 /** Everything on the stage for one sign. */

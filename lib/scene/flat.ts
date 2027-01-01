@@ -46,6 +46,7 @@ export function createFlat(host: HTMLElement): Stage {
       screen = size;
       Object.assign(canvas, { width, height });
     },
+    cost: () => 0, // Nothing is simpler than this one, so nobody has to know.
     show(shot) {
       if (!plan) return null;
       const camera = plan.camera(shot, screen);

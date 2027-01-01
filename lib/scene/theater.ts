@@ -31,7 +31,7 @@ export type Theater = {
 const PATIENCE = 10_000; // ms. By then the page goes on, with 3D or without.
 const AGAIN = 1500; // ms before the second and last try.
 const GONE = 3000; // ms. The chip mostly comes back in one second. After this we stop waiting for it.
-const SLOW = 40; // ms for one picture. Then it gets fewer pixels.
+const SLOW = 40; // ms for one picture. Then it gets fewer pixels. If they come more often than that, nobody asks.
 const TOO_SLOW = 60; // ms for one with few pixels. Then it's a plan.
 
 /** For tests: where the stages come from, and whether this browser can draw in 3D. */
@@ -47,7 +47,7 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
   let isCovered = false;
   const look = () => clock?.rest(document.hidden || isCovered);
   let screen: Size = { width: 1, height: 1 };
-  let judge: ((took: number) => void) | null = null;
+  let judge: ((shot: Shot) => void) | null = null;
   const pace = createPace();
 
   const become = (next: typeof state) => {
@@ -62,7 +62,7 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
     if (!shot) return false;
     act.drawn(stage.show(shot), shot, screen);
     const took = pace(now, shot.again);
-    if (took !== null) judge?.(took);
+    if (took !== null && took > SLOW) judge?.(shot);
     return shot.again;
   }
 
@@ -143,8 +143,13 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
         become("flat");
         void load().then(() => old?.dispose()); // So there's always something to see.
       }
-      judge = (took) => {
-        if (state !== "ready") return;
+      /**
+       * The pictures come slowly, and only now we look why. Chrome does that to a page that nobody can see too, down to one picture
+       * a second, and still calls it "visible". So what counts is how long the computer works on a picture, not how long the browser waits.
+       */
+      judge = (shot) => {
+        if (state !== "ready" || !stage) return;
+        const took = stage.cost(shot);
         if (took > SLOW && !isSaving && devicePixelRatio > 1) {
           isSaving = true;
           measure();
