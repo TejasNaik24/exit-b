@@ -1,0 +1,151 @@
+import { describe, expect, test } from "vitest";
+import { buildFloor } from "../floor/build";
+import { spreadWave } from "../floor/wave";
+import { ALL, reading } from "../sign/fixtures/readings";
+import { buildAt, foldAt, SHOT_MS, type Shot } from "./build";
+import { createDirector, type Director } from "./director";
+import { atRest, settleMs } from "./flip";
+import { waysOut } from "./ways";
+
+const { sign, size } = reading("second/01");
+const floor = buildFloor(sign, size, null);
+const { a, b, normal, blocked } = waysOut(sign, size, floor, false);
+const shot: Shot = { wave: spreadWave(floor), way: normal.way, exit: normal.exit };
+
+/** Lets time pass in small steps, as a screen does. */
+function pass(director: Director, ms: number) {
+  let frame = director.next(0);
+  for (let left = ms; left > 0; left -= 16) frame = director.next(Math.min(16, left));
+  return frame;
+}
+
+describe("waysOut", () => {
+  test("knows both ways out of the hotel, and where the first one gets blocked", () => {
+    expect(a!.steps.map(({ turn }) => turn)).toEqual(["left", "arrive"]);
+    expect(b!.steps.map(({ turn }) => turn)).toEqual(["right", "right", "right", "arrive"]);
+    expect(normal).toMatchObject({ exit: a!.destination.id, blockage: null, closed: null });
+    expect(blocked).toMatchObject({ exit: b!.destination.id, closed: a!.destination.id });
+    expect(blocked.blockage).not.toBeNull();
+  });
+
+  test.each(ALL)("$name: always has an answer, also without stairs", ({ sign, size }) => {
+    const floor = buildFloor(sign, size, null);
+    for (const noStairs of [false, true]) {
+      const { a, b, normal, blocked } = waysOut(sign, size, floor, noStairs);
+      expect(normal.exit).toBe(a?.destination.id ?? null);
+      expect(blocked.exit).toBe(b?.destination.id ?? null);
+      // Nothing can be blocked where there's no way out.
+      expect(blocked.blockage === null).toBe(a === null);
+    }
+  });
+});
+
+describe("createDirector", () => {
+  test("waits with the flat photo until the floor is built, then plays the whole shot", () => {
+    const director = createDirector(shot);
+    expect(pass(director, 5000)).toMatchObject({ moment: buildAt(0, shot), isMoving: false });
+    director.build();
+    expect(pass(director, 1000)).toMatchObject({ isMoving: true });
+    expect(director.next(0).moment).toEqual(buildAt(1000, shot));
+    expect(pass(director, SHOT_MS).moment).toEqual(atRest(normal));
+  });
+
+  test("can start with the finished floor, in any state", () => {
+    expect(createDirector(shot, { at: blocked }).next(0).moment).toEqual(atRest(blocked));
+  });
+
+  test("asked for what it already shows, it just goes on", () => {
+    const director = createDirector(shot);
+    director.build();
+    pass(director, 500);
+    director.build();
+    director.go({ ...normal });
+    expect(pass(director, 500).moment).toEqual(buildAt(1000, shot));
+    const done = createDirector(shot, { at: normal });
+    done.build();
+    expect(done.next(0).moment).toEqual(atRest(normal));
+  });
+
+  test("a skip shows the end right away", () => {
+    const director = createDirector(shot);
+    director.build();
+    pass(director, 300);
+    director.skip();
+    expect(director.next(16).moment).toEqual(atRest(normal));
+  });
+
+  test("goes from whatever is on the screen to what the buttons say", () => {
+    const director = createDirector(shot);
+    director.build();
+    director.skip();
+    director.next(0);
+    director.go(blocked);
+    pass(director, 600);
+    director.go(normal);
+    const before = director.next(0).moment;
+    director.go(blocked);
+    expect(director.next(0).moment).toEqual(before);
+    expect(pass(director, settleMs(before, blocked) + 20).moment).toEqual(atRest(blocked));
+  });
+
+  test("pressed during the shot, it skips to the floor first", () => {
+    const director = createDirector(shot);
+    director.build();
+    pass(director, 500);
+    director.go(blocked);
+    expect(director.next(0).moment).toEqual(atRest(normal));
+    expect(pass(director, 2000).moment).toEqual(atRest(blocked));
+  });
+
+  test("folds into the photo and back, and can turn around halfway", () => {
+    const director = createDirector(shot);
+    director.build();
+    director.skip();
+    director.fold(true);
+    expect(pass(director, 3000).moment).toEqual(foldAt(1, atRest(normal)));
+    director.fold(false);
+    const half = pass(director, 500).moment;
+    expect(half.straight + half.lift).toBeGreaterThan(0);
+    director.fold(true);
+    expect(director.next(0).moment).toEqual(half);
+    director.go(blocked);
+    expect(pass(director, 4000).moment).toEqual(foldAt(1, atRest(blocked)));
+  });
+
+  test("lights one step softly, and lets it go again", () => {
+    const director = createDirector(shot);
+    director.build();
+    director.skip();
+    expect(director.next(0).step).toBeNull();
+    director.light([10, 30]);
+    const soon = pass(director, 48).step!;
+    expect(soon).toMatchObject({ from: 10, to: 30 });
+    expect(soon.amount).toBeGreaterThan(0);
+    expect(soon.amount).toBeLessThan(1);
+    expect(pass(director, 400).step).toEqual({ from: 10, to: 30, amount: 1 });
+    director.light(null);
+    expect(pass(director, 400).step).toBeNull();
+  });
+
+  test("the pattern on the line moves toward the exit, and rests after a while", () => {
+    const director = createDirector(shot);
+    director.build();
+    director.skip();
+    const first = pass(director, 100).flow;
+    expect(pass(director, 1000).flow).toBeGreaterThan(first);
+    expect(pass(director, 15_000).isMoving).toBe(false);
+    director.go(blocked);
+    expect(pass(director, 3000)).toMatchObject({ isMoving: true });
+  });
+
+  test("with reduced motion everything is at its end right away, and nothing moves", () => {
+    const director = createDirector(shot, { still: true });
+    director.build();
+    expect(director.next(0)).toEqual({ moment: atRest(normal), step: null, flow: 0, isMoving: false });
+    director.go(blocked);
+    director.light([0, 5]);
+    expect(director.next(0)).toEqual({ moment: atRest(blocked), step: { from: 0, to: 5, amount: 1 }, flow: 0, isMoving: false });
+    director.fold(true);
+    expect(director.next(0).moment).toEqual(foldAt(1, atRest(blocked)));
+  });
+});

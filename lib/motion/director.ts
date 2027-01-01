@@ -1,0 +1,121 @@
+import { buildAt, foldAt, SHOT_MS, type Shot } from "./build";
+import { part, soft } from "./ease";
+import { atRest, type Rest, settleAt, settleMs } from "./flip";
+import type { Moment } from "./moment";
+
+// Decides what the floor shows, and when. It counts its own time, so while nobody is looking, nothing goes on.
+
+/** What the scene needs for one picture. */
+export type Frame = {
+  moment: Moment;
+  /** The part of the way that is lit, as distances walked. */
+  step: { from: number; to: number; amount: number } | null;
+  /** How far the pattern on the lines has moved, in floor units. */
+  flow: number;
+  /** Whether another picture is needed after this one. */
+  isMoving: boolean;
+};
+
+export type Director = {
+  /** Plays the shot from the flat photo to the finished floor. Before that, the photo just lies there. */
+  build(): void;
+  /** Shows the end of the shot right away. */
+  skip(): void;
+  /** Goes to another way out, from whatever is on the screen. */
+  go(rest: Rest): void;
+  /** Folds the floor into the photo, or back out of it. */
+  fold(isPhoto: boolean): void;
+  light(step: [from: number, to: number] | null): void;
+  /** The next picture, this many ms after the last one. */
+  next(passed: number): Frame;
+};
+
+const FOLD_MS = 1600;
+const LIGHT_MS = 180;
+const FLOW = 8; // Floor units per second.
+const FLOW_MS = 10_000; // Then the line rests. A floor that nobody touches shouldn't cost any battery.
+const FLOW_FADE_MS = 1500;
+
+type Options = {
+  /** For people who want no movement: everything jumps to its end. */
+  still?: boolean;
+  /** Starts with the finished floor, showing this. */
+  at?: Rest;
+};
+
+export function createDirector(shot: Shot, { still = false, at }: Options = {}): Director {
+  let now = 0;
+  let began = 0;
+  let touched = 0;
+  let flow = 0;
+  let state: "photo" | "shot" | "floor" = at ? "floor" : "photo";
+  let to: Rest = at ?? { way: shot.way, exit: shot.exit, blockage: null, closed: null };
+  let from: Moment = atRest(to);
+  let range: [number, number] = [0, 0];
+  const folded = slider(still ? 0 : FOLD_MS);
+  const lit = slider(still ? 0 : LIGHT_MS);
+
+  const settle = (rest: Rest) => {
+    from = still ? atRest(rest) : state === "floor" ? settleAt(from, to, now - began) : atRest(to);
+    [to, state, began, touched] = [rest, "floor", now, now];
+  };
+
+  return {
+    build() {
+      if (state !== "photo") return;
+      if (still) return settle(to);
+      [state, began, touched] = ["shot", now, now + SHOT_MS];
+    },
+    skip: () => {
+      if (state !== "floor") settle(to);
+    },
+    go: (rest) => {
+      if (!isSame(rest, to)) settle(rest);
+    },
+    fold(isPhoto) {
+      if (state !== "floor") settle(to);
+      folded.to(Number(isPhoto));
+      touched = now;
+    },
+    light(step) {
+      if (step) range = step;
+      lit.to(Number(step !== null));
+      touched = now;
+    },
+    next(passed) {
+      now += passed;
+      const share = folded.pass(passed);
+      const amount = soft(lit.pass(passed));
+      const speed = still || state === "photo" ? 0 : 1 - soft(part(now - touched, FLOW_MS - FLOW_FADE_MS, FLOW_MS));
+      flow += (speed * FLOW * passed) / 1000;
+
+      const ms = now - began;
+      const moment = state === "floor" ? foldAt(share, settleAt(from, to, ms)) : buildAt(state === "shot" ? ms : 0, shot);
+      const isBusy = (state === "shot" && ms < SHOT_MS) || (state === "floor" && ms < settleMs(from, to)) || folded.isMoving() || lit.isMoving();
+      return {
+        moment,
+        step: amount > 0 ? { from: range[0], to: range[1], amount } : null,
+        flow,
+        isMoving: !still && (isBusy || speed > 0),
+      };
+    },
+  };
+}
+
+const isSame = (p: Rest, q: Rest) => p.way === q.way && p.exit === q.exit && p.blockage === q.blockage && p.closed === q.closed;
+
+/** A share that runs to its goal at a steady speed, so it can turn around at any time. */
+function slider(ms: number) {
+  let [value, goal] = [0, 0];
+  return {
+    to(next: number) {
+      goal = next;
+      if (ms === 0) value = goal;
+    },
+    pass(passed: number) {
+      if (ms > 0) value = goal > value ? Math.min(goal, value + passed / ms) : Math.max(goal, value - passed / ms);
+      return value;
+    },
+    isMoving: () => value !== goal,
+  };
+}

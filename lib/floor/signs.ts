@@ -1,0 +1,31 @@
+import type { Plan, Ways } from "../motion/ways";
+import { signWords } from "./names";
+import type { XY } from "./types";
+
+/** A sign that stands on the floor. They come with the most important one first. */
+export type FloorSign = {
+  id: string;
+  kind: "you" | "exit" | "place" | "room";
+  text: string;
+  /** For the two ways out. */
+  letter: "A" | "B" | null;
+  isClosed: boolean;
+  at: XY;
+  /** For a room, which door of the floor it belongs to. */
+  door: number | null;
+};
+
+export function signsOn({ sign, floor }: Plan, { a, b }: Ways, isBlocked: boolean): FloorSign[] {
+  const signs: FloorSign[] = floor.exits.map(({ id, at, kind, name }) => {
+    const letter = id === a?.destination.id ? "A" : id === b?.destination.id ? "B" : null;
+    const isClosed = isBlocked && letter === "A";
+    return { id, kind: kind === "exit" || letter ? "exit" : "place", text: signWords({ kind, name }, letter) + (isClosed ? " closed" : ""), letter, isClosed, at, door: null };
+  });
+  const rank = ({ letter, kind }: FloorSign) => (letter ? (letter === "A" ? 0 : 1) : kind === "exit" ? 2 : 3);
+  signs.sort((p, q) => rank(p) - rank(q));
+
+  const you: FloorSign[] = floor.start ? [{ id: "you", kind: "you", text: "You", letter: null, isClosed: false, at: floor.start, door: null }] : [];
+  const rooms = sign.doors.flatMap(({ label }, i): FloorSign[] =>
+    label ? [{ id: `room ${i}`, kind: "room", text: label, letter: null, isClosed: false, at: floor.doors[i].at, door: i }] : []);
+  return [...you, ...signs, ...rooms];
+}
