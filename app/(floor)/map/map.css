@@ -52,7 +52,7 @@
 .bottom .fine { text-align: right; }
 
 /* What's only there sometimes: the way back to the usual view, and why there's no 3D. */
-.corner { position: absolute; right: calc(72 * var(--p)); top: calc(94 * var(--p)); display: grid; justify-items: end; gap: calc(12 * var(--p)); --turn: var(--turn-low); }
+.corner { position: absolute; z-index: 1; right: calc(72 * var(--p)); top: calc(94 * var(--p)); display: grid; justify-items: end; gap: calc(12 * var(--p)); --turn: var(--turn-low); }
 
 /* ---------------------------------------------------------------- the start, and when something went wrong */
 
