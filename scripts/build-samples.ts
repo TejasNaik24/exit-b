@@ -2,9 +2,11 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
+import type { Picture, XY } from "../lib/floor/types";
+import { readPhoto } from "../lib/photo/read";
 import { SAMPLES, type SampleId } from "../lib/samples";
 import { reading } from "../lib/sign/fixtures/readings";
-import { parseSign, type Point, type SignReading } from "../lib/sign/schema";
+import { parseSign, type Point, type Sign, type SignReading } from "../lib/sign/schema";
 import { fail } from "./lib/env";
 
 // Builds public/samples from the photos in test-signs/ and the saved readings. Run `npm run get-signs` first.
@@ -64,8 +66,27 @@ async function build(id: SampleId) {
   await writeFile(join(folder, "photo.jpg"), photo.data);
   await writeFile(join(folder, "thumb.jpg"), thumb);
   await writeFile(join(folder, "reading.json"), `${JSON.stringify(sign)}\n`);
+  const picture = await pictureOf(photo.data, sign);
+  await writeFile(join(folder, "picture.json"), `${JSON.stringify(picture)}\n`);
   const kb = (data: Buffer) => `${Math.round(data.length / 1024)} KB`;
-  console.log(`${id}: ${photo.info.width}x${photo.info.height}, photo ${kb(photo.data)}, thumbnail ${kb(thumb)}`);
+  const walls = picture.walls ? `${picture.walls.length} printed walls` : "no printed walls";
+  console.log(`${id}: ${photo.info.width}x${photo.info.height}, photo ${kb(photo.data)}, thumbnail ${kb(thumb)}, ${walls}`);
+}
+
+/** What our own code sees in the photo. A browser takes half a second for this, so the samples have it saved. */
+async function pictureOf(photo: Buffer, sign: Sign): Promise<Picture> {
+  const { data, info } = await sharp(photo).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const size = { width: info.width, height: info.height };
+  const { light, straight, walls, outline, halfWidth } = readPhoto({ ...size, data: new Uint8ClampedArray(data) }, size, sign);
+  const round = (value: number, digits = 2) => Number(value.toFixed(digits));
+  const at = ({ x, y }: XY) => ({ x: round(x), y: round(y) });
+  return {
+    straight,
+    light: { ...light, paper: light.paper.map((value) => round(value, 3)), black: round(light.black, 3) },
+    walls: walls && walls.map(({ a, b }) => ({ a: at(a), b: at(b) })),
+    halfWidth: halfWidth && round(halfWidth),
+    outline: outline && outline.map(at),
+  };
 }
 
 /** The biggest 3:2 part of the photo with the map in its middle. */

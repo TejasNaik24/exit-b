@@ -7,6 +7,7 @@ const SIDE_BY_SIDE = 2; // Hallways have to run next to each other for this long
 const PARALLEL = Math.tan((12 * Math.PI) / 180);
 const INTO_EACH_OTHER = 0.05; // Hallways overlap this much where they meet, so no wall stays between them.
 const SAME_WALL = 0.35; // Two walls closer than this are one.
+const ROOM = 2; // Two hallways with less than this between them have no room there, only a wall.
 const SHORTEST = 0.3; // Shorter pieces are leftovers from cutting.
 
 /**
@@ -49,16 +50,44 @@ function reachPast(id: string, hallway: Hallway, hallways: Hallway[], halfWidth:
 
 /** Half the hallway's width on one side. Less if another hallway runs right next to it, so a wall fits between them. */
 function roomBeside(hallway: Hallway, side: -1 | 1, hallways: Hallway[], halfWidth: number) {
-  const length = distance(hallway.a, hallway.b);
-  const gaps = hallways.map((other) => {
-    const [p, q] = [fromLine(other.a, hallway), fromLine(other.b, hallway)].sort((one, two) => one.along - two.along);
-    const [start, end] = [Math.max(0, p.along), Math.min(length, q.along)];
-    const isBeside = end - start >= SIDE_BY_SIDE && Math.abs(q.right - p.right) <= PARALLEL * (q.along - p.along);
-    if (!isBeside) return Infinity;
-    const gap = side * (p.right + ((q.right - p.right) * ((start + end) / 2 - p.along)) / (q.along - p.along));
-    return gap > READ_TWICE ? gap : Infinity;
-  });
+  const gaps = hallways.map((other) => side * (stretchBeside(other, hallway)?.right ?? 0)).filter((gap) => gap > READ_TWICE);
   return Math.min(halfWidth, ...gaps.map((gap) => gap / 2));
+}
+
+/** The part of a hallway that something else runs along, and how far that is to its right. */
+function stretchBeside(other: Wall, hallway: Hallway): { start: number; end: number; right: number } | null {
+  const [p, q] = [fromLine(other.a, hallway), fromLine(other.b, hallway)].sort((one, two) => one.along - two.along);
+  const [start, end] = [Math.max(0, p.along), Math.min(distance(hallway.a, hallway.b), q.along)];
+  if (end - start < SIDE_BY_SIDE || Math.abs(q.right - p.right) > PARALLEL * (q.along - p.along)) return null;
+  return { start, end, right: p.right + ((q.right - p.right) * ((start + end) / 2 - p.along)) / (q.along - p.along) };
+}
+
+/**
+ * What is missing between two hallways side by side. A way out and a way back always have a wall between them, but on a
+ * sign it can be too faint to read. This goes on with the printed piece, or puts a wall in the middle.
+ */
+export function wallsBetween(hallways: Hallway[], walls: Wall[], halfWidth: number): Wall[] {
+  return hallways.flatMap((hallway, i) => hallways.slice(i + 1).flatMap((other) => {
+    const lane = stretchBeside(other, hallway);
+    const gap = Math.abs(lane?.right ?? 0);
+    if (!lane || gap <= READ_TWICE || gap >= 2 * halfWidth + ROOM) return [];
+
+    const printed = walls.flatMap((wall) => {
+      const part = stretchBeside(wall, hallway);
+      const isBetween = part && part.right * lane.right > 0 && Math.abs(part.right) < gap;
+      return isBetween && part.start < lane.end && part.end > lane.start ? [{ wall, right: part.right }] : [];
+    });
+    const right = printed.sort((p, q) => distance(q.wall.a, q.wall.b) - distance(p.wall.a, p.wall.b))[0]?.right ?? lane.right / 2;
+    const angle = Math.atan2(hallway.b.y - hallway.a.y, hallway.b.x - hallway.a.x);
+    const at = (along: number): XY => ({
+      x: hallway.a.x + along * Math.cos(angle) - right * Math.sin(angle),
+      y: hallway.a.y + along * Math.sin(angle) + right * Math.cos(angle),
+    });
+    return cutAll([{ a: at(lane.start), b: at(lane.end) }], [
+      ...hallways.filter((one) => one !== hallway && one !== other).map((one) => boxAlong(one, halfWidth)),
+      ...printed.map(({ wall }) => boxAlong(wall, SAME_WALL)),
+    ]);
+  }));
 }
 
 function sidesOf({ at, angle, from, to, left, right }: Box): Wall[] {

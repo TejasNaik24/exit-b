@@ -1,17 +1,17 @@
 import { describe, expect, test } from "vitest";
 import { findBackup } from "../sign/backup";
-import { ALL, reading } from "../sign/fixtures/readings";
+import { reading } from "../sign/fixtures/readings";
 import { findRoute, type Route } from "../sign/route";
 import { placeBlockage } from "./blockage";
 import { buildFloor } from "./build";
 import { distance } from "./geometry";
 import { alongLine, drawLine } from "./line";
-import { gapBetween, isClear, signWith, SIZE } from "./testing";
+import { gapBetween, INPUTS, isClear, signWith, SIZE } from "./testing";
 import type { Floor, Line } from "./types";
 import { spreadWave } from "./wave";
 
-const all = ALL.map(({ name, sign, size }) => {
-  const floor = buildFloor(sign, size, null);
+const all = INPUTS.map(({ name, sign, size, picture }) => {
+  const floor = buildFloor(sign, size, picture);
   const a = findRoute(sign, size);
   const b = a && findBackup(sign, size, a);
   const stepFree = findRoute(sign, size, { noStairs: true });

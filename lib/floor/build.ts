@@ -1,16 +1,19 @@
 import type { NodeKind, Point, Sign } from "../sign/schema";
 import { findRoute } from "../sign/route";
+import { center } from "./center";
 import { crossing, opening, placeDoors, pointAt, spotAt, type Spot } from "./doors";
 import { boxAlong, distance, type Hallway } from "./geometry";
 import { move, straighten, toPixels } from "./straighten";
 import { tidy } from "./tidy";
 import type { Floor, FloorExit, Picture, Size, Wall, XY } from "./types";
-import { cutAll, wallsAlong } from "./walls";
+import { cutAll, wallsAlong, wallsBetween } from "./walls";
 
 // Floor units.
 const USUAL_HALF_WIDTH = 1.5;
-const LINE_NEEDS = 0.7; // At least this much to each side of the middle stays free, so the line fits.
+const LINE_NEEDS = { least: 0.45, share: 0.45 }; // Free on each side of the middle. In narrow hallways, the line is thinner too.
+const WAY_IN = 0.7; // Free on each side of the way from a room to the hallway.
 const PAST_WALLS = 2; // The plate reaches this far past everything on it.
+const PAST_BUILDING = 0.8; // Less where its edge follows the outer walls.
 const EXIT_WALL = { before: 3.5, behind: 3 }; // An exit's wall is this close to Gemini's point, or there is none.
 
 /** Places a hallway leads to. They have a door, and people see their name. */
@@ -22,7 +25,9 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
   const onFloor = (point: Point) => move(straight.toFloor, toPixels(point, photo));
 
   const seenPlaces = new Map(sign.nodes.map(({ id, point }) => [id, onFloor(point)]));
-  const places = tidy(seenPlaces, sign.edges.map(({ from, to }) => [from, to]));
+  const pairs = sign.edges.map(({ from, to }): [string, string] => [from, to]);
+  const straightened = tidy(seenPlaces, pairs);
+  const places = picture?.walls ? center(straightened, pairs, picture.walls, picture.halfWidth ?? USUAL_HALF_WIDTH) : straightened;
   const between = (all: Map<string, XY>) => sign.edges.map(({ from, to }): Hallway => ({ from, to, a: all.get(from)!, b: all.get(to)! }));
   const seen = between(seenPlaces);
   const hallways = between(places);
@@ -35,7 +40,9 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
   const halfWidth = picture?.halfWidth ?? halfWidthFromDoors(spots) ?? USUAL_HALF_WIDTH;
 
   const closed = new Set(sign.nodes.filter(({ kind }) => PLACES.has(kind)).map(({ id }) => id));
-  const walls = picture?.walls ?? wallsAlong(hallways, halfWidth, closed);
+  const walls = picture?.walls
+    ? [...picture.walls, ...wallsBetween(hallways, picture.walls, halfWidth)]
+    : wallsAlong(hallways, halfWidth, closed);
   const doors = hallways.length === 0
     ? seenDoors.map((at) => ({ at, angle: 0, width: 1 }))
     : placeDoors(spots, hallways, walls, halfWidth);
@@ -46,17 +53,17 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
     });
 
   const { start, entry } = whereYouStand(sign, photo, straight.toFloor, seen, hallways, halfWidth);
-  const clear = Math.max(LINE_NEEDS, 0.45 * halfWidth);
+  const clear = Math.max(LINE_NEEDS.least, LINE_NEEDS.share * halfWidth);
   return {
     straight,
     halfWidth,
-    outline: picture?.outline ?? sheetAround(straight, [...walls.flatMap(({ a, b }) => [a, b]), ...exits.map(({ at }) => at), ...(start ? [start] : [])]),
+    outline: picture?.outline ? grow(picture.outline, PAST_BUILDING) : sheetAround(straight, [...walls.flatMap(({ a, b }) => [a, b]), ...exits.map(({ at }) => at), ...(start ? [start] : [])]),
     hallways,
     walls: cutAll(walls, [
       ...(picture?.walls ? hallways.map((hallway) => boxAlong(hallway, clear)) : []),
       ...doors.map(({ at, angle, width }) => opening(at, angle - Math.PI / 2, width)),
       ...exits.map(({ at, angle, width }) => opening(at, angle, width)),
-      ...(start && entry && start !== entry ? [boxAlong({ a: start, b: entry }, LINE_NEEDS)] : []),
+      ...(start && entry && start !== entry ? [boxAlong({ a: start, b: entry }, WAY_IN)] : []),
     ]),
     doors,
     exits,
@@ -77,6 +84,19 @@ function sheetAround({ width, depth }: Floor["straight"], places: XY[]): XY[] {
   const [left, top] = [Math.min(0, ...xs.map((x) => x - PAST_WALLS)), Math.min(0, ...ys.map((y) => y - PAST_WALLS))];
   const [right, bottom] = [Math.max(width, ...xs.map((x) => x + PAST_WALLS)), Math.max(depth, ...ys.map((y) => y + PAST_WALLS))];
   return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+}
+
+/** The same shape, with every side moved out. */
+function grow(shape: XY[], by: number): XY[] {
+  const area = shape.reduce((sum, p, i) => sum + p.x * shape[(i + 1) % shape.length].y - shape[(i + 1) % shape.length].x * p.y, 0);
+  const out = by * Math.sign(area);
+  return shape.map((corner, i) => {
+    const [before, after] = [shape.at(i - 1)!, shape[(i + 1) % shape.length]];
+    const [p, q] = [Math.atan2(corner.y - before.y, corner.x - before.x), Math.atan2(after.y - corner.y, after.x - corner.x)];
+    // Where the two moved sides meet. At a very sharp corner that's far away, so there it stays closer.
+    const long = 1 / Math.max(0.5, 1 + Math.cos(q - p));
+    return { x: corner.x + out * long * (Math.sin(p) + Math.sin(q)), y: corner.y - out * long * (Math.cos(p) + Math.cos(q)) };
+  });
 }
 
 /** Half the hallway's width, from how far the doors are from its middle. null if they don't agree. */

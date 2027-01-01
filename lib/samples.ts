@@ -1,3 +1,4 @@
+import type { Picture } from "./floor/types";
 import type { Sign } from "./sign/schema";
 
 // Three real signs with saved readings, so anyone can try Exit B without a map and without using a reading.
@@ -65,8 +66,13 @@ export const SAMPLES: Sample[] = [
 export const findSample = (id: string | null): Sample | undefined => SAMPLES.find((sample) => sample.id === id);
 
 /** The reading saved with a sample. It has already been checked. */
-export async function loadReading(id: SampleId, signal?: AbortSignal): Promise<Sign> {
-  const answer = await fetch(`/samples/${id}/reading.json`, { signal });
-  if (!answer.ok) throw new Error(`The saved reading for "${id}" is missing`);
+export const loadReading = (id: SampleId, signal?: AbortSignal) => load<Sign>(id, "reading.json", signal);
+
+/** What our own code found in the photo of a sample. */
+export const loadPicture = (id: SampleId, signal?: AbortSignal) => load<Picture>(id, "picture.json", signal);
+
+async function load<T>(id: SampleId, file: string, signal?: AbortSignal): Promise<T> {
+  const answer = await fetch(`/samples/${id}/${file}`, { signal });
+  if (!answer.ok) throw new Error(`${file} is missing for the sample "${id}"`);
   return answer.json();
 }

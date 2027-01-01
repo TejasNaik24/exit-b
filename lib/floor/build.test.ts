@@ -1,13 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { ALL, reading } from "../sign/fixtures/readings";
+import { reading } from "../sign/fixtures/readings";
 import { findRoute } from "../sign/route";
 import { buildFloor } from "./build";
 import { distance, fromLine } from "./geometry";
 import { move, straighten, toPixels } from "./straighten";
-import { isClear, signWith, SIZE } from "./testing";
+import { INPUTS, isClear, signWith, SIZE } from "./testing";
 import type { Floor, Wall, XY } from "./types";
 
-const floors = ALL.map((one) => ({ ...one, floor: buildFloor(one.sign, one.size, null) }));
+const floors = INPUTS.map((one) => ({ ...one, floor: buildFloor(one.sign, one.size, one.picture) }));
+const withoutPicture = floors.filter(({ picture }) => picture === null);
 const floorOf = (name: string) => floors.find((one) => one.name.startsWith(name))!;
 
 const length = ({ a, b }: Wall) => distance(a, b);
@@ -58,7 +59,7 @@ describe("buildFloor", () => {
 });
 
 describe("the plate", () => {
-  test.each(floors)("$name: is the map's own rectangle when the building's shape isn't known, and holds everything", ({ floor }) => {
+  test.each(withoutPicture)("$name: is the map's own rectangle when the building's shape isn't known, and holds everything", ({ floor }) => {
     const [xs, ys] = [floor.outline.map(({ x }) => x), floor.outline.map(({ y }) => y)];
     const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     expect(floor.outline).toEqual([{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]);
@@ -69,11 +70,16 @@ describe("the plate", () => {
     for (const { a, b } of floor.walls) for (const { x, y } of [a, b]) expect(Math.min(x - left, right - x, y - top, bottom - y)).toBeGreaterThanOrEqual(1);
   });
 
-  test("is the building's shape when the photo shows it", () => {
+  test("is the building's shape when the photo shows it, and reaches a little past the outer walls", () => {
     const { sign, size } = reading("second/01");
-    const outline = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 50 }];
+    const at = (points: [number, number][]) => points.map(([x, y]) => ({ x, y }));
+    const outline = at([[0, 0], [100, 0], [100, 40], [60, 40], [60, 60], [0, 60]]);
     const picture = { straight: straighten(sign.mapCorners, size), light: null!, walls: [], halfWidth: 2, outline };
-    expect(buildFloor(sign, size, picture).outline).toBe(outline);
+    const round = (shape: XY[]) => shape.map(({ x, y }) => ({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }));
+    expect(round(buildFloor(sign, size, picture).outline)).toEqual(at([[-0.8, -0.8], [100.8, -0.8], [100.8, 40.8], [60.8, 40.8], [60.8, 60.8], [-0.8, 60.8]]));
+    // The same, no matter which way around it's listed.
+    expect(buildFloor(sign, size, { ...picture, outline: [...outline].reverse() }).outline).toHaveLength(6);
+    expect(Math.min(...buildFloor(sign, size, { ...picture, outline: [...outline].reverse() }).outline.map(({ x }) => x))).toBeCloseTo(-0.8);
   });
 });
 
@@ -160,15 +166,41 @@ test("a reading without hallways doesn't break anything", () => {
   expect(floor.start).toEqual(floor.seen.start);
 });
 
-test("apartments: a wall stands between the way out and the way back", () => {
-  const { floor } = floorOf("second/02");
+test.each(["second/02", "sample/apartments"])("%s: a wall stands between the way out and the way back", (name) => {
+  const { floor } = floorOf(name);
   const lane = (from: string, to: string) => floor.hallways.find((h) => (h.from === from && h.to === to) || (h.from === to && h.to === from))!;
   const back = lane("C1", "E1");
   const out = lane("J4", "J3");
-  for (const share of [0.3, 0.5, 0.7]) {
+  for (const share of [0.1, 0.3, 0.5, 0.7, 0.9]) {
     const p = { x: back.a.x + (back.b.x - back.a.x) * share, y: back.a.y };
     const q = { x: p.x, y: out.a.y };
     expect(distance(p, q)).toBeGreaterThan(2);
     expect(isClear(floor.walls, { a: p, b: q }, 0.01)).toBe(false);
   }
+});
+
+describe("printed walls", () => {
+  const samples = floors.filter(({ picture }) => picture !== null);
+  const total = (walls: Wall[]) => walls.reduce((sum, wall) => sum + length(wall), 0);
+
+  test.each(samples)("$name: almost all of them stay", ({ floor, picture }) => {
+    // Gone are only the openings for doors and exits, and what really stands in the way.
+    const openings = [...floor.doors, ...floor.exits].reduce((sum, { width }) => sum + width, 0);
+    expect(total(picture!.walls!) - total(floor.walls)).toBeLessThan(openings + 0.01 * total(picture!.walls!));
+  });
+
+  test("at least 20 of the hotel's 26 doors are where the sign has them", () => {
+    const { floor, picture } = floorOf("sample/hotel");
+    expect(floor.doors).toHaveLength(26);
+    expect(floor.doors.filter((door) => isOpen(picture!.walls!, door)).length).toBeGreaterThanOrEqual(20);
+  });
+
+  test.each(samples)("$name: the building holds every hallway, and reaches past every exit", ({ floor }) => {
+    const isInside = (p: XY) => floor.outline.reduce((inside, a, i) => {
+      const b = floor.outline[(i + 1) % floor.outline.length];
+      return a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? !inside : inside;
+    }, false);
+    for (const { a, b } of floor.hallways) for (const end of [a, b]) expect(isInside(end)).toBe(true);
+    for (const { at } of floor.exits) expect(isInside(at)).toBe(true);
+  });
 });

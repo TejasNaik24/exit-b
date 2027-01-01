@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
+import type { Picture } from "./floor/types";
+import { readPhoto } from "./photo/read";
+import { sample } from "./photo/testing";
 import { SAMPLES, type SampleId } from "./samples";
 import { findBackup } from "./sign/backup";
 import { reading } from "./sign/fixtures/readings";
@@ -64,6 +67,21 @@ describe("the samples", () => {
       expect({ orientation, exif }).toEqual({ orientation: undefined, exif: undefined });
     }
     expect(Math.max(photo.width, photo.height)).toBeLessThanOrEqual(1600);
+  });
+
+  // If this fails, run `npm run samples`.
+  test.each(SAMPLES)("$name: has the printed walls that our code finds in its photo", async ({ id }) => {
+    const saved: Picture = JSON.parse(readFileSync(`${folder(id)}/picture.json`, "utf8"));
+    const { pixels, photo, sign } = await sample(id);
+    const fresh = readPhoto(pixels, photo, sign);
+    expect(saved.walls).toHaveLength(fresh.walls!.length);
+    saved.walls!.forEach(({ a, b }, i) => {
+      const wall = fresh.walls![i];
+      expect(Math.max(Math.abs(a.x - wall.a.x), Math.abs(a.y - wall.a.y), Math.abs(b.x - wall.b.x), Math.abs(b.y - wall.b.y))).toBeLessThan(0.02);
+    });
+    expect(saved.outline).toHaveLength(fresh.outline!.length);
+    expect(saved.straight).toEqual(JSON.parse(JSON.stringify(fresh.straight)));
+    expect(saved.light.paper).toHaveLength(saved.light.columns * saved.light.rows);
   });
 
   test("are credited with links, and CREDITS.md says what was changed", () => {

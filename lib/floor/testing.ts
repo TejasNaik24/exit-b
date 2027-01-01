@@ -1,8 +1,24 @@
+import { readFileSync } from "node:fs";
+import { SAMPLES } from "../samples";
+import { ALL } from "../sign/fixtures/readings";
 import type { Sign } from "../sign/schema";
 import { boxAlong, cut, distance } from "./geometry";
-import type { Wall, XY } from "./types";
+import type { Picture, Size, Wall, XY } from "./types";
 
 // Helpers for the tests in this folder.
+
+type Input = { name: string; sign: Sign; size: Size; picture: Picture | null };
+
+const inSample = (id: string, file: string) => JSON.parse(readFileSync(`public/samples/${id}/${file}`, "utf8"));
+
+/** The three samples, with the walls that are printed on them. */
+export const SAMPLE_INPUTS: Input[] = SAMPLES.map(({ id, photo }) => {
+  const size = { width: photo.width, height: photo.height };
+  return { name: `sample/${id}`, sign: inSample(id, "reading.json"), size, picture: inSample(id, "picture.json") };
+});
+
+/** Every saved reading without printed walls, and the samples with them. */
+export const INPUTS: Input[] = [...ALL.map(({ name, sign, size }) => ({ name, sign, size, picture: null })), ...SAMPLE_INPUTS];
 
 /** A sign made of points [x, y] from 0 to 1000 and hallways like "A-B". Use it with a photo of 1600 x 1000. */
 export function signWith(

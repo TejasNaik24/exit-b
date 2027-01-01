@@ -5,7 +5,7 @@ import { move, straighten, toPixels } from "./straighten";
 import { isClear } from "./testing";
 import { tidy } from "./tidy";
 import type { Wall, XY } from "./types";
-import { wallsAlong } from "./walls";
+import { wallsAlong, wallsBetween } from "./walls";
 
 /** Hallways between named points, like "A-B B-C". */
 function hallways(points: Record<string, [number, number]>, pairs: string): Hallway[] {
@@ -95,5 +95,35 @@ describe("wallsAlong", () => {
     const walls = wallsAlong(lines, 1.5, closed);
     expect(walls.length).toBeGreaterThan(sign.edges.length);
     for (const line of lines) expect(isFree(walls, line)).toBe(true);
+  });
+});
+
+describe("wallsBetween", () => {
+  // Out along the top, around the end, and back along the bottom to E.
+  const lanes = hallways({ A: [0, 10], B: [40, 10], C: [40, 12.4], E: [15, 12.4] }, "A-B B-C C-E");
+  const between = (lanes: Hallway[], walls: Wall[]) =>
+    wallsBetween(lanes, walls, 0.8).map(({ a, b }) => [a.x, a.y, b.x, b.y].map((value) => Math.round(value * 1000) / 1000));
+
+  test("goes on with a printed wall that stops halfway between two lanes, but leaves the way around open", () => {
+    const printed = { a: { x: 12, y: 11.4 }, b: { x: 28, y: 11.4 } };
+    const upright = { a: { x: 20, y: 0 }, b: { x: 20, y: 9 } };
+    expect(between(lanes, [upright, printed])).toEqual([[28, 11.4, 39.2, 11.4]]);
+    for (const lane of lanes) expect(isFree(wallsBetween(lanes, [printed], 0.8), lane)).toBe(true);
+  });
+
+  test("fills the gap between two printed pieces", () => {
+    const pieces = [{ a: { x: 12, y: 11.4 }, b: { x: 28, y: 11.4 } }, { a: { x: 39.5, y: 11.4 }, b: { x: 32, y: 11.4 } }];
+    expect(between(lanes, pieces)).toEqual([[28, 11.4, 32, 11.4]]);
+  });
+
+  test("puts one in the middle where nothing is printed", () => {
+    expect(between(lanes, [])).toEqual([[15, 11.2, 39.2, 11.2]]);
+  });
+
+  test("is nothing for hallways with rooms between them, one that was read twice, or a single one", () => {
+    const apart = (y: number) => hallways({ A: [0, 10], B: [40, 10], C: [0, y], D: [40, y] }, "A-B C-D");
+    expect(between(apart(16), [])).toEqual([]);
+    expect(between(apart(10.6), [])).toEqual([]);
+    expect(between(lanes.slice(0, 1), [])).toEqual([]);
   });
 });
