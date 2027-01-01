@@ -60,7 +60,7 @@ export class SignReadError extends Error {
   }
 }
 
-const TIMEOUT_MS = 180_000;
+const TIMEOUT_MS = 600_000; // gemini-helium took 162 s on a simple sign.
 const BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
 const LONGEST_WAIT_MS = 120_000;
 
