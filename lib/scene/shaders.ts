@@ -113,14 +113,15 @@ void main() {
   if (alpha < 0.004) discard;
 
   vec3 raw = texture(uPhoto, vUv).rgb;
-  float grey = dot(raw, vec3(0.299, 0.587, 0.114));
-  vec3 ink = mix(raw, raw + 1.0 - 2.0 * grey, uSwap) / max(texture(uPaper, vUv).r, 0.05);
+  // Printed green would look like a way out, and red like something in the way. So the print is gray.
+  float gray = dot(raw, vec3(0.299, 0.587, 0.114));
+  float ink = mix(gray, 1.0 - gray, uSwap) / max(texture(uPaper, vUv).r, 0.05);
   ink = clamp((ink - uBlack) / (1.0 - uBlack), 0.0, 1.0);
-  ink = mix(vec3(1.0), outside ? vec3(1.0) : ink, uPrint);
+  ink = mix(1.0, outside ? 1.0 : ink, uPrint);
 
   vec2 shade = shadeAt(vAt);
   vec3 floorColor = uFloor * ink * (1.0 - uShade.x * shade.x) * (1.0 - uShade.y * shade.y);
-  floorColor = mix(floorColor, ink, doorLight(vAt));
+  floorColor = mix(floorColor, vec3(ink), doorLight(vAt));
   color = vec4(dimmed(mix(raw, floorColor, uClean)), alpha);
 }`,
 };

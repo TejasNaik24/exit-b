@@ -4,7 +4,8 @@ import { ALL } from "../sign/fixtures/readings";
 import { findRoute, type Route } from "../sign/route";
 import { buildFloor } from "./build";
 import { closeUp, edgesOf, fitCamera, project } from "./camera";
-import { atDoor, placeLabels, type Label, type Placed } from "./labels";
+import { placeBlockage } from "./blockage";
+import { atDoor, barrierBox, placeLabels, type Label, type Placed } from "./labels";
 import { drawLine } from "./line";
 import type { Floor, Rect, Size, View, XY, XYZ } from "./types";
 
@@ -92,6 +93,19 @@ describe("placeLabels", () => {
   });
 });
 
+test("the box around a barrier holds all of it, and not much more", () => {
+  const screen = { width: 1440, height: 900 };
+  const camera = fitCamera([[0, 0, 0], [100, 0, 60]], { turn: 0.4, tilt: 0.7, zoom: 1, focus: { x: 50, y: 30 } }, screen, { x: 0, y: 0, ...screen });
+  const box = barrierBox({ at: { x: 40, y: 20 }, angle: 0, along: 10, onExit: false }, 2, 1.5, camera, screen)!;
+  // You walk to the right, so it lies from y = 18 to 22.
+  const corners = [[40, 0, 18], [40, 0, 22], [40, 1.5, 18], [40, 1.5, 22]].map((p) => project(camera, p as XYZ, screen)!);
+  for (const { x, y } of corners) {
+    expect(x >= box.x - 0.01 && x <= box.x + box.width + 0.01 && y >= box.y - 0.01 && y <= box.y + box.height + 0.01).toBe(true);
+  }
+  expect(box.width).toBeCloseTo(Math.max(...corners.map(({ x }) => x)) - Math.min(...corners.map(({ x }) => x)));
+  expect(box.height).toBeCloseTo(Math.max(...corners.map(({ y }) => y)) - Math.min(...corners.map(({ y }) => y)));
+});
+
 /** Every screen with the space that no panel covers. */
 const SCREENS: { screen: Size; free: Rect; exit: Size; you: Size; room: Size }[] = [
   ...([[1920, 1080], [1440, 900], [1280, 720], [1024, 768]] as const).map(([width, height]) => ({
@@ -139,7 +153,8 @@ test.each(ALL)("$name: labels never touch, and you, A and B are always there", (
       ...exits.filter(({ id }) => !isMust(id)).map(({ id, at }) => ({ id, at: on(at), size: exit, must: false })),
       ...floor.doors.map((door, i) => ({ id: `door ${i}`, ...atDoor(door, 0, camera, screen), size: room, must: false })),
     ];
-    const keepClear = dot ? [{ x: dot.x - 14, y: dot.y - 14, width: 28, height: 28 }] : [];
+    const barrier = a && barrierBox(placeBlockage(a, b, floor), floor.halfWidth, 1.5, camera, screen);
+    const keepClear = [...(dot ? [{ x: dot.x - 14, y: dot.y - 14, width: 28, height: 28 }] : []), ...(barrier ? [barrier] : [])];
     const placed = placeLabels(labels, { free, keepClear, lines: lines.map((line) => line.map((p) => on(p)!)), before: [] });
 
     const boxes = placed.filter(({ spot }) => spot !== null).map((one) => boxOf(one, labels));
@@ -154,9 +169,8 @@ test.each(ALL)("$name: labels never touch, and you, A and B are always there", (
       const beside = (x + size.width / 2 - at.x) * toward.x + (y + size.height / 2 - at.y) * toward.y;
       if (beside <= 0) expect.unreachable("a room's number is on the wrong side of the hallway");
     });
-    const taken = [...keepClear, ...boxes];
-    taken.forEach((p, i) => {
-      for (const q of taken.slice(i + 1)) if (overlap(p, q)) expect.unreachable("two labels touch");
+    boxes.forEach((p, i) => {
+      for (const q of [...keepClear, ...boxes.slice(i + 1)]) if (overlap(p, q)) expect.unreachable("a label covers another one, the dot or the barrier");
     });
     const missing = placed.filter(({ spot }, i) => labels[i].must && spot === null).map(({ id }) => id);
     expect(missing, `${screen.width}x${screen.height}, turned ${turn.toFixed(2)}`).toEqual([]);

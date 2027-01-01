@@ -2,7 +2,7 @@
 
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { photoBox, project } from "@/lib/floor/camera";
-import { atDoor, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
+import { atDoor, barrierBox, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
 import { type FloorSign, signsOn } from "@/lib/floor/signs";
 import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
 import { reachedAt } from "@/lib/floor/wave";
@@ -106,9 +106,10 @@ export function Floor({
       ...(door === null ? { at: on(at, kind === "you" ? 0 : fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
     }));
     const dot = you && on(you);
+    const barrier = ways.blocked.blockage && barrierBox(ways.blocked.blockage, plan.floor.halfWidth, fitted.wallHeight, camera, screen);
     const placed = placeLabels(labels, {
       free: spacesOf(space.current!).all,
-      keepClear: dot ? [{ x: dot.x - DOT / 2, y: dot.y - DOT / 2, width: DOT, height: DOT }] : [],
+      keepClear: [...(dot ? [{ x: dot.x - DOT / 2, y: dot.y - DOT / 2, width: DOT, height: DOT }] : []), ...(barrier ? [barrier] : [])],
       lines: moment.ways.map(({ line }) => line.points.flatMap((point) => on(point) ?? [])),
       before,
     });

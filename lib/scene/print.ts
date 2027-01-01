@@ -3,8 +3,8 @@ import { type Pixels, warp } from "../photo/pixels";
 import { type Look, rgbOf } from "./look";
 
 /**
- * The printed map as it lies on the floor: straight, and with clean paper in the floor's color. The shader
- * called sheet does the same with 3D. `size` is what the reading counts in, and `sharpness` is pixels per floor unit.
+ * The printed map as it lies on the floor: straight, in gray, and with clean paper in the floor's color. Printed
+ * green would look like a way out, and red like something in the way. The shader called sheet does the same with 3D. `size` is what the reading counts in, and `sharpness` is pixels per floor unit.
  */
 export function printOf(
   photo: Pixels, size: Size, { toPhoto, width, depth }: Straight, light: PaperLight | null, { floor, print }: Pick<Look, "floor" | "print">, sharpness: number,
@@ -21,11 +21,9 @@ export function printOf(
   const { data } = straight;
   for (let i = 0; i < data.length; i += 4) {
     const shine = paper ? Math.max(12, paper.data[i]) : 255;
-    const turned = swap ? 255 - 2 * (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) : 0;
-    for (let c = 0; c < 3; c++) {
-      const ink = Math.min(1, Math.max(0, ((data[i + c] + turned) / shine - black) / (1 - black)));
-      data[i + c] = tint[c] * (1 + (ink - 1) * print);
-    }
+    const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    const ink = Math.min(1, Math.max(0, ((swap ? 255 - gray : gray) / shine - black) / (1 - black)));
+    for (let c = 0; c < 3; c++) data[i + c] = tint[c] * (1 + (ink - 1) * print);
   }
   return straight;
 }
