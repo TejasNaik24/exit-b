@@ -77,6 +77,32 @@ test("draws in 2D where it can't do better, and doesn't even load 3D", async () 
   expect(loadStage).not.toHaveBeenCalled();
 });
 
+describe("with more than one floor on a page", () => {
+  test("the old one can be seen until the next one is there", async () => {
+    const theater = createTheater({ loadStage: async () => file, createFlat, canDraw: () => true });
+    theater.open(host);
+    const first = theater.perform({ play, direct: () => shot, drawn: vi.fn() });
+    await later(200);
+    const next = { play: { ...play }, direct: () => shot, drawn: vi.fn() };
+    first.leave();
+    theater.perform(next);
+    await later(200);
+    expect(stages[0].clear).not.toHaveBeenCalled();
+    expect(stages[0].load).toHaveBeenLastCalledWith(next.play);
+    expect(next.drawn).toHaveBeenCalled();
+  });
+
+  test("the last one that leaves takes its picture with it", async () => {
+    const theater = createTheater({ loadStage: async () => file, createFlat, canDraw: () => true });
+    theater.open(host);
+    const only = theater.perform({ play, direct: () => shot, drawn: vi.fn() });
+    await later(200);
+    only.leave();
+    await later(0);
+    expect(stages[0].clear).toHaveBeenCalledOnce();
+  });
+});
+
 describe("when 3D doesn't start", () => {
   test("asks for the file once more", async () => {
     const loadStage = vi.fn(async () => file).mockRejectedValueOnce(new Error("Failed to load chunk"));

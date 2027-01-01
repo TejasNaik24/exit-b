@@ -6,34 +6,30 @@ import { Floor, type FloorHandle } from "@/components/Floor";
 import { useIsFlat } from "@/components/FloorTheater";
 import { useAddress, useOpenMap, useOpenPhoto, useSession } from "@/components/MapSession";
 import { PhotoBox } from "@/components/PhotoBox";
+import { TakePhoto } from "@/components/TakePhoto";
 import { useArrived } from "@/components/useArrived";
 import { useCaughtPhotos } from "@/components/useCaughtPhotos";
 import { useFloorScreen } from "@/components/useFloorScreen";
 import type { OpenMap } from "@/lib/reading/session";
 import { SAMPLES } from "@/lib/samples";
 import { GREY } from "@/lib/scene/look";
-import { bigWords, clock, countWords, type Help, type Message, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, STEPS, whereAreYou } from "@/lib/words";
+import { bigWords, clock, countWords, type Help, type Message, moreWords, NOTICES, noWayOut, readingProblem, stairsWords, STEPS, whereAreYou } from "@/lib/words";
+import { ProblemNote } from "../ProblemNote";
 
 // Everything works here, and nothing has a look yet. That comes with the direction that gets picked.
 
 const button = "min-h-11 border px-4 py-2 text-left";
 
 export function App() {
-  const { map, isTaking, problem } = useOpenMap();
+  const { map, isTaking } = useOpenMap();
   const { asked, newMap } = useAddress();
-  const session = useSession();
   const openPhoto = useOpenPhoto();
   const isOver = useCaughtPhotos(openPhoto);
   return (
     <>
       {map ? <Opened key={map.id} map={map} newMap={newMap} openPhoto={openPhoto} /> : asked ? null : <Start openPhoto={openPhoto} isTaking={isTaking} />}
       {map && isTaking && <p className="fixed left-6 top-2 z-20 bg-white">Opening your photo</p>}
-      {problem && (
-        <div role="alert" className="fixed inset-x-6 bottom-6 z-20 border bg-white p-4">
-          <Says {...photoProblem(problem)} />
-          <button className={button} onClick={() => session.setProblem(null)}>Close</button>
-        </div>
-      )}
+      <ProblemNote />
       {isOver && <p className="pointer-events-none fixed inset-0 z-30 grid place-items-center bg-white/90 text-4xl">Drop it anywhere</p>}
     </>
   );
@@ -46,25 +42,13 @@ const Says = ({ title, text }: Message) => (
   </>
 );
 
-function TakePhoto({ openPhoto, text = "Take a photo" }: { openPhoto(photo: Blob): void; text?: string }) {
-  return (
-    <label className={button}>
-      {text}
-      <input type="file" accept="image/*" className="sr-only" onChange={({ target }) => {
-        if (target.files?.[0]) openPhoto(target.files[0]);
-        target.value = ""; // So the same file can be picked again.
-      }} />
-    </label>
-  );
-}
-
 const Samples = () => SAMPLES.map(({ id, name }) => <Link key={id} href={`/map?sample=${id}`} className={button}>{name}</Link>);
 
 function Start({ openPhoto, isTaking }: { openPhoto(photo: Blob): void; isTaking: boolean }) {
   return (
     <main className="relative grid max-w-96 gap-4 bg-white p-6">
       <h1 className="text-3xl font-semibold"><Link href="/">Exit B</Link></h1>
-      {isTaking ? <p>Opening your photo</p> : <TakePhoto openPhoto={openPhoto} />}
+      {isTaking ? <p>Opening your photo</p> : <TakePhoto onPhoto={openPhoto} className={button}>Take a photo</TakePhoto>}
       <p>{NOTICES.photo}</p>
       <p>{NOTICES.practice}</p>
       <Samples />
@@ -131,7 +115,7 @@ function Opened({ map, newMap, openPhoto }: { map: OpenMap; newMap(): void; open
 function Way({ out, openPhoto }: { out: Help; openPhoto(photo: Blob): void }) {
   const session = useSession();
   if (out === "again") return <button className={button} onClick={session.again}>Try again</button>;
-  if (out === "photo") return <TakePhoto openPhoto={openPhoto} text="Take another photo" />;
+  if (out === "photo") return <TakePhoto onPhoto={openPhoto} className={button}>Take another photo</TakePhoto>;
   return <Samples />;
 }
 

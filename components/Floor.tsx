@@ -28,6 +28,8 @@ type Props = Partial<Wish> & {
   look: Look;
   /** photo: the picture lies flat, exactly where the normal one is. build: from there to the floor, in one shot. */
   show?: "photo" | "build" | "floor";
+  /** For a page that moves the shot by scrolling, together with show="photo". Says how far it should be, in ms. Asked for every picture. */
+  follow?: () => number;
   /** The normal picture on the page. Without it, the photo is as big as the floor's own space allows. */
   photoAt?: Element | null;
   /** Folds the floor back into the photo. */
@@ -46,6 +48,8 @@ type Props = Partial<Wish> & {
   className?: string;
   /** It's drawn for the first time. Now the normal picture can go. */
   onReady?: () => void;
+  /** Whether it still looks exactly like the normal picture, or again. It starts like that. */
+  onPhoto?: (isPhoto: boolean) => void;
   onBuilt?: () => void;
   /** What the words should be about. That changes a moment after the button, once you have seen why. First Exit A closes, then the words change. */
   onSays?: (says: Says) => void;
@@ -56,8 +60,8 @@ const DOT = 26; // Pixels around where you stand that no sign may cover.
 
 /** The floor in 3D, as big as its space, with its signs. */
 export function Floor({
-  plan, photo, light, look, show = "floor", photoAt, isBlocked = false, noStairs = false, isFlat = false, step = null, view, canTurn, ref,
-  children, className, onReady, onBuilt, onSays, onTurned,
+  plan, photo, light, look, show = "floor", follow, photoAt, isBlocked = false, noStairs = false, isFlat = false, step = null, view, canTurn, ref,
+  children, className, onReady, onPhoto, onBuilt, onSays, onTurned,
 }: Props) {
   const theater = useTheater();
   const space = useRef<HTMLDivElement>(null);
@@ -139,7 +143,9 @@ export function Floor({
     setSays(next);
   });
 
+  const seek = useEffectEvent((director: Director) => follow && director.seek(follow()));
   const tell = useEffectEvent((news: "ready" | "built") => (news === "ready" ? onReady : onBuilt)?.());
+  const tellPhoto = useEffectEvent((isPhoto: boolean) => onPhoto?.(isPhoto));
   const tellTurned = useEffectEvent((isHome: boolean) => onTurned?.(isHome));
 
   useEffect(() => {
@@ -148,10 +154,11 @@ export function Floor({
     let before: Placed[] = [];
     let seen: { camera: Camera; screen: Size } | null = null;
     let isTurning = false;
-    const told = { ready: false, built: false, home: true };
+    const told = { ready: false, photo: true, built: false, home: true };
     const { wake, leave } = theater.perform({
       play: { floor: plan.floor, photo, size: plan.size, light, wave: plan.wave, look: fitted },
       direct(_, passed) {
+        seek(director);
         frame = director.next(passed);
         const dim = fitted.dip * dipAt(frame.moment);
         const aimed = aim();
@@ -170,6 +177,7 @@ export function Floor({
         if (isHome !== told.home) tellTurned(isHome);
         told.home = isHome;
         if (!told.ready && camera) tell("ready");
+        if (camera && frame.isPhoto !== told.photo) tellPhoto((told.photo = frame.isPhoto));
         if (!told.built && frame.isBuilt) tell("built");
         told.ready ||= camera !== null;
         told.built = frame.isBuilt;
@@ -191,6 +199,13 @@ export function Floor({
     director.light((step !== null && rest.way?.stretches[step]) || null);
     wake();
   }, [theater, plan, photo, light, fitted, show, rest, isFlat, step, view]);
+
+  // The page can move the floor's space while it scrolls, and the shot with it.
+  useEffect(() => {
+    const wake = () => stage.current?.wake();
+    addEventListener("scroll", wake, { passive: true });
+    return () => removeEventListener("scroll", wake);
+  }, []);
 
   const isTurnable = canTurn !== undefined;
   const takeHand = useEffectEvent(() => {

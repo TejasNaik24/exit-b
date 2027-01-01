@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { buildFloor } from "../floor/build";
 import { spreadWave } from "../floor/wave";
 import { ALL, reading } from "../sign/fixtures/readings";
-import { buildAt, foldAt, SHOT_MS, type Shot } from "./build";
+import { BUILD_MS, buildAt, foldAt, SHOT_MS, type Shot } from "./build";
 import { createDirector, type Director } from "./director";
 import { atRest, settleMs, wordsChangeMs } from "./flip";
 import { waysOut } from "./ways";
@@ -200,10 +200,89 @@ describe("createDirector", () => {
     expect(director.next(0).isMoving).toBe(false);
   });
 
+  describe("on a page that moves it by scrolling", () => {
+    /** Says the same for every picture, as the page does. */
+    const scroll = (director: Director, to: number, ms: number) => {
+      let frame = director.next(0);
+      for (let left = ms; left > 0; left -= 16) {
+        director.seek(to);
+        frame = director.next(Math.min(16, left));
+      }
+      return frame;
+    };
+
+    test("follows both ways, and rests when the page rests", () => {
+      const director = createDirector(shot);
+      expect(scroll(director, 0, 100)).toMatchObject({ moment: buildAt(0, shot), isPhoto: true, isMoving: false });
+      expect(scroll(director, 1000, 1000)).toMatchObject({ moment: buildAt(1000, shot), isPhoto: false, isBuilt: false, isMoving: false });
+      expect(scroll(director, 400, 1000).moment).toEqual(buildAt(400, shot));
+      expect(scroll(director, 0, 1000)).toMatchObject({ moment: buildAt(0, shot), isPhoto: true });
+    });
+
+    test("opened in the middle of the page, it's there right away", () => {
+      const director = createDirector(shot);
+      director.seek(2000);
+      expect(director.next(0).moment).toEqual(buildAt(2000, shot));
+      const below = createDirector(shot);
+      below.go(blocked);
+      below.seek(SHOT_MS);
+      expect(below.next(0).isBuilt).toBe(true);
+      expect(scroll(below, SHOT_MS, 2000).moment).toEqual(atRest(blocked));
+    });
+
+    test("a wheel that jumps doesn't make the floor jump", () => {
+      const director = createDirector(shot);
+      scroll(director, 0, 100);
+      director.seek(1300);
+      let before = director.next(0).moment.straight;
+      for (let i = 0; i < 60; i++) {
+        const { moment: { straight }, isMoving } = director.next(16);
+        expect(straight).toBeGreaterThanOrEqual(before);
+        expect(straight - before).toBeLessThan(0.35);
+        if (straight < 1) expect(isMoving).toBe(true);
+        before = straight;
+      }
+      expect(before).toBe(1);
+    });
+
+    test("at the end the floor stands, and the buttons work", () => {
+      const director = createDirector(shot);
+      expect(scroll(director, SHOT_MS, 2000)).toMatchObject({ moment: atRest(normal), isBuilt: true });
+      director.go(blocked);
+      expect(scroll(director, SHOT_MS, 2000)).toMatchObject({ moment: atRest(blocked), says: blocked });
+    });
+
+    test("scrolled back up from the blocked floor, it shows the shot. Down again, it's blocked again", () => {
+      const director = createDirector(shot);
+      scroll(director, SHOT_MS, 2000);
+      director.go(blocked);
+      scroll(director, SHOT_MS, 2000);
+      expect(scroll(director, 2000, 1000)).toMatchObject({ moment: buildAt(2000, shot), says: normal, isBuilt: false });
+      expect(scroll(director, SHOT_MS, 4000)).toMatchObject({ moment: atRest(blocked), says: blocked });
+    });
+
+    test("a button pressed on the way only counts once the floor stands", () => {
+      const director = createDirector(shot);
+      scroll(director, 2000, 1000);
+      director.go(blocked);
+      expect(scroll(director, 2000, 500)).toMatchObject({ moment: buildAt(2000, shot), says: normal });
+      director.go(normal);
+      expect(scroll(director, SHOT_MS, 2500).moment).toEqual(atRest(normal));
+    });
+
+    test("with reduced motion it jumps", () => {
+      const director = createDirector(shot, { still: true });
+      director.seek(BUILD_MS);
+      expect(director.next(0)).toMatchObject({ moment: buildAt(BUILD_MS, shot), isMoving: false });
+      director.seek(SHOT_MS);
+      expect(director.next(0)).toMatchObject({ moment: atRest(normal), isBuilt: true, isMoving: false });
+    });
+  });
+
   test("with reduced motion everything is at its end right away, and nothing moves", () => {
     const director = createDirector(shot, { still: true });
     director.build();
-    const still = { flow: 0, isBuilt: true, isMoving: false };
+    const still = { flow: 0, isPhoto: false, isBuilt: true, isMoving: false };
     expect(director.next(0)).toEqual({ moment: atRest(normal), step: null, says: normal, ...still });
     director.go(blocked);
     director.light([0, 5]);

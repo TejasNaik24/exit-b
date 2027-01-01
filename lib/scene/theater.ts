@@ -205,7 +205,8 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
         leave: () => {
           if (act !== next) return;
           act = null;
-          void load();
+          isLoaded = false;
+          queueMicrotask(() => act ?? load()); // If another one takes over in the same moment, this picture stays until that one is there.
         },
       };
     },

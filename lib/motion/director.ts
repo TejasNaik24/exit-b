@@ -1,4 +1,4 @@
-import { buildAt, foldAt, SHOT_MS, type Shot } from "./build";
+import { BUILD_MS, buildAt, foldAt, SHOT_MS, type Shot } from "./build";
 import { part, soft } from "./ease";
 import { atRest, type Rest, settleAt, settleMs, wordsChangeMs } from "./flip";
 import type { Moment } from "./moment";
@@ -14,6 +14,8 @@ export type Frame = {
   flow: number;
   /** What the words should be about. They change a moment after the button is pressed, once you have seen why. */
   says: Rest;
+  /** Nothing has moved yet, so it looks exactly like the normal picture. */
+  isPhoto: boolean;
   /** The shot is over, and the floor stands. */
   isBuilt: boolean;
   /** Whether another picture is needed after this one. */
@@ -25,6 +27,11 @@ export type Director = {
   build(): void;
   /** Shows the end of the shot right away. */
   skip(): void;
+  /**
+   * Goes to this point of the shot, for a page that moves it by scrolling. Call it for every picture. At the end the floor
+   * stands, and the buttons decide. Until then, what they say has to wait.
+   */
+  seek(ms: number): void;
   /** Goes to another way out, from whatever is on the screen. */
   go(rest: Rest): void;
   /** Folds the floor into the photo, or back out of it. */
@@ -39,6 +46,8 @@ const LIGHT_MS = 180;
 const FLOW = 8; // Floor units per second.
 const FLOW_MS = 10_000; // Then the line rests. A floor that nobody touches shouldn't cost any battery.
 const FLOW_FADE_MS = 1500;
+const SEEK_MS = 90; // A wheel jumps, and the floor is heavy. So it follows a little later. This is the time for two thirds of the way.
+const CLOSE = 4; // ms of the shot. Nobody sees less than that.
 
 type Options = {
   /** For people who want no movement: everything jumps to its end. */
@@ -52,10 +61,12 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
   let began = 0;
   let touched = 0;
   let flow = 0;
-  let state: "photo" | "shot" | "floor" = at ? "floor" : "photo";
-  let to: Rest = at ?? { way: shot.way, exit: shot.exit, blockage: null, closed: null, unusable: shot.unusable };
+  let state: "photo" | "shot" | "sought" | "floor" = at ? "floor" : "photo";
+  const normal: Rest = { way: shot.way, exit: shot.exit, blockage: null, closed: null, unusable: shot.unusable };
+  let to: Rest = at ?? normal;
   let from: Moment = atRest(to);
   let said = to;
+  let sought = { ms: 0, goal: 0, wish: to };
   let range: [number, number] = [0, 0];
   const folded = slider(still ? 0 : FOLD_MS);
   const lit = slider(still ? 0 : LIGHT_MS);
@@ -76,8 +87,20 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
     skip: () => {
       if (state !== "floor") settle(to);
     },
-    go: (rest) => {
-      if (!isSame(rest, to)) settle(rest);
+    seek(ms) {
+      const goal = Math.min(SHOT_MS, Math.max(0, ms));
+      if (state === "floor" && goal === SHOT_MS) return;
+      if (state !== "sought") {
+        // The first picture of all doesn't have to come from anywhere.
+        sought = { ms: state === "floor" ? SHOT_MS : state === "shot" ? now - began : goal, goal: -1, wish: to };
+        [state, to] = ["sought", normal];
+      }
+      if (goal !== sought.goal) touched = now;
+      sought.goal = goal;
+    },
+    go(rest) {
+      if (state === "sought") sought.wish = rest;
+      else if (!isSame(rest, to)) settle(rest);
     },
     fold(isPhoto) {
       if (isPhoto === folded.isOn()) return;
@@ -93,19 +116,28 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
     },
     next(passed) {
       now += passed;
+      if (state === "sought") {
+        const left = (sought.goal - sought.ms) * (still ? 0 : Math.exp(-passed / SEEK_MS));
+        sought.ms = Math.abs(left) < CLOSE ? sought.goal : sought.goal - left;
+        if (sought.ms === SHOT_MS) {
+          settle(normal);
+          if (!isSame(sought.wish, normal)) settle(sought.wish);
+        }
+      }
       const share = folded.pass(passed);
       const amount = soft(lit.pass(passed));
-      const speed = still || state === "photo" ? 0 : 1 - soft(part(now - touched, FLOW_MS - FLOW_FADE_MS, FLOW_MS));
+      const ms = state === "photo" ? 0 : state === "sought" ? sought.ms : now - began;
+      const isBusy = (state === "shot" && ms < SHOT_MS) || (state === "sought" && ms !== sought.goal) || (state === "floor" && ms < settleMs(from, to)) || folded.isMoving() || lit.isMoving();
+      const isFlowing = state !== "photo" && (state !== "sought" || ms > BUILD_MS); // Before that, there's no line yet.
+      const speed = still || !isFlowing ? 0 : 1 - soft(part(now - touched, FLOW_MS - FLOW_FADE_MS, FLOW_MS));
       flow += (speed * FLOW * passed) / 1000;
-
-      const ms = now - began;
-      const moment = state === "floor" ? foldAt(share, settleAt(from, to, ms)) : buildAt(state === "shot" ? ms : 0, shot);
-      const isBusy = (state === "shot" && ms < SHOT_MS) || (state === "floor" && ms < settleMs(from, to)) || folded.isMoving() || lit.isMoving();
+      const moment = state === "floor" ? foldAt(share, settleAt(from, to, ms)) : buildAt(ms, shot);
       return {
         moment,
         step: amount > 0 ? { from: range[0], to: range[1], amount } : null,
         flow,
         says: says(),
+        isPhoto: state !== "floor" && ms === 0,
         isBuilt: state === "floor" || (state === "shot" && ms >= SHOT_MS),
         isMoving: !still && (isBusy || speed > 0),
       };
