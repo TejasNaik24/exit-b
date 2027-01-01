@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { catchPaste } from "@/lib/photo/catch";
 import { phoneAddress } from "@/lib/qr";
 import { NOTICES } from "@/lib/words";
@@ -15,7 +15,14 @@ import { Samples } from "./Samples";
 
 const button = "min-h-11 border px-4 py-2 text-left";
 
-/** All ways to get a map in. It only exists in the browser, because the QR code needs the page's address. */
+const never = () => () => {};
+
+/** undefined while the server draws the page, because only the browser knows its address. */
+function usePhoneAddress() {
+  return useSyncExternalStore(never, () => phoneAddress(location), () => undefined);
+}
+
+/** All ways to get a map in. */
 export function WaysIn({ onPhoto }: { onPhoto?(): void }) {
   const { setProblem } = useSession();
   const openPhoto = useOpenPhoto();
@@ -27,7 +34,7 @@ export function WaysIn({ onPhoto }: { onPhoto?(): void }) {
   const paste = useEffectEvent(open);
   // Only here, because here it says what happens to a photo. Somewhere else, a wrong key could send a private picture to Google.
   useEffect(() => catchPaste({ onPhoto: (photo) => paste(photo), onProblem: setProblem }), [setProblem]);
-  const phone = phoneAddress(location);
+  const phone = usePhoneAddress();
   return (
     <>
       <section className="grid gap-3 pointer-coarse:hidden">
@@ -42,12 +49,12 @@ export function WaysIn({ onPhoto }: { onPhoto?(): void }) {
       <p>{NOTICES.photo}</p>
       <section className="grid gap-3 pointer-coarse:hidden">
         <h2 className="text-2xl">Use your phone</h2>
-        {phone ? (
+        {phone === null ? <p>Exit B only runs on this computer right now, so a phone can’t open it. Once it’s online, there’s a code to scan here.</p> : (
           <>
             <p>Scan this with its camera. Exit B opens there, and you can take the photo.</p>
-            <QrCode text={phone} label="QR code that opens Exit B on your phone" className="size-44 bg-white text-black" />
+            <div className="size-44">{phone && <QrCode text={phone} label="QR code that opens Exit B on your phone" className="size-full bg-white text-black" />}</div>
           </>
-        ) : <p>Exit B only runs on this computer right now, so a phone can’t open it. Once it’s online, there’s a code to scan here.</p>}
+        )}
       </section>
       <section className="grid gap-3">
         <h2 className="text-2xl">Try a sample</h2>
