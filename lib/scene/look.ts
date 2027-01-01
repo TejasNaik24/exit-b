@@ -22,6 +22,15 @@ export type Look = {
   sun: number;
   /** How high the light stands. In radians above the floor. Low light makes long shadows. */
   sunHeight: number;
+  /** How dark the shadow is that the whole building throws on the page, away from the exit. 0: none. */
+  cast: number;
+  /** How much light falls in through the door of the exit, and how far it gets in floor units. */
+  doorLight: number;
+  doorLightReach: number;
+  /** How far the room light goes down while the way is blocked and no other one is there yet. Signs and lines stay bright. 0: not at all. */
+  dip: number;
+  /** Draws every door like on a plan, as a line and a quarter circle in this color. null: only gaps in the walls. */
+  swing: string | null;
 };
 
 /** No design at all, just to see that everything is right. */
@@ -41,6 +50,11 @@ export const GREY: Look = {
   sky: 0.55,
   sun: 0.16,
   sunHeight: 0.75,
+  cast: 0,
+  doorLight: 0,
+  doorLightReach: 30,
+  dip: 0,
+  swing: null,
 };
 
 const USUAL_HALF_WIDTH = 1.9; // The hallway the sizes of a look are made for.

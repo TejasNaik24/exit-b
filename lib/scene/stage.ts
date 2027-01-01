@@ -6,6 +6,7 @@ import {
 import { between, cornersOf, edgesOf, fitCamera } from "../floor/camera";
 import { distance } from "../floor/geometry";
 import { layFlat, move, toFlat } from "../floor/straighten";
+import { swingOf, swingOut, type Swing } from "../floor/swing";
 import type { Blockage, Camera, Floor, FloorExit, Line, PaperLight, Rect, Size, View, Wave, XY, XYZ } from "../floor/types";
 import type { Moment } from "../motion/moment";
 import { createDaylight, type Daylight } from "./daylight";
@@ -59,9 +60,11 @@ type Shared = Record<string, IUniform>;
 type Options = ConstructorParameters<typeof ShaderMaterial>[0];
 
 const MARGIN = 7; // Floor units around everything, so the plate's shadow has room.
+/** How long the building's shadow on the page is. */
+const shadowOf = ({ cast, wallHeight, plate, sunHeight }: Look) => (cast > 0 ? (wallHeight + plate) / Math.tan(sunHeight) : 0);
 const GRID = 64; // The photo is bent in this many steps. At 1600 pixels that's off by less than half a pixel.
 const EDGE_COLUMNS = 384;
-const OPEN = 1.75; // Radians. How far a door swings open.
+const OPEN = Math.PI / 2; // How far a door swings open.
 
 /** A color as the chip needs it. The numbers stay what they are in CSS. */
 const color = (hex: string) => new Vector3(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
@@ -150,7 +153,7 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   // What Gemini saw lies on the photo, and the photo isn't straight yet.
   const flat = toFlat(straight);
   const seenAt = (p: XY) => move(flat, p);
-  const region = regionOf(floor);
+  const region = regionOf(floor, MARGIN + shadowOf(look));
   const trash: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(thing: T) => {
     trash.push(thing);
@@ -166,6 +169,7 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
       uToFloor: new Matrix3().set(...(straight.toFloor as Parameters<Matrix3["set"]>)),
       uSky: null, uSun0: null, uSun1: null, uSun2: null, uSun3: null,
       uSuns: new Vector4(1, 0, 0, 0), uToLight: new Vector2(), uShade: new Vector2(look.sky, look.sun),
+      uDoor1: null, uDoor2: null, uDoor3: null, uDoors: [new Vector2(), new Vector2(), new Vector2()], uDoorLight: new Vector2(look.doorLight, look.doorLightReach),
       uWallSize: new Vector2(look.wallWidth, look.wallHeight), uPlate: look.plate,
       uPhoto: keep(photoTexture(photo)), uPaper: keep(paperTexture(light)), uEdge: keep(edgeTexture(floor, region)),
       uBlack: light?.black ?? 0, uSwap: Number(light?.swap ?? false), uPrint: look.print,
@@ -190,7 +194,7 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   };
 
   // What you see first: the photo, and the map that comes off it.
-  const ground = put(keep(quad(region)), material(shaders.ground, {}, see), 0);
+  const ground = put(keep(quad(region)), material(shaders.ground, { uCast: new Vector2(look.cast, shadowOf(look)) }, see), 0);
   const paper = put(keep(photoGeometry(size, photoCorners)), material(shaders.photo, {}, see), 1);
   put(keep(sheetGeometry(straight, seenAt, size, region)), material(shaders.sheet, {}, { transparent: true }), 2);
   const rim = put(keep(rimGeometry(outline)), material(shaders.rim, {}, { side: DoubleSide }));
@@ -205,10 +209,23 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   // The building.
   const walls = keep(wallGeometry(floor));
   const standing = put(walls, material(shaders.walls));
-  const daylight: Daylight = keep(createDaylight(renderer, shared, walls, floor.exits, region, look.sunHeight));
+  const daylight: Daylight = keep(createDaylight(renderer, shared, walls, floor, region, look));
 
   const unit = keep(new BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0));
   const doors = floor.exits.filter(({ kind }) => kind === "exit" || kind === "stairs").map((exit) => ({ exit, mesh: put(unit, material(shaders.box, { uColor: color(look.wayOut), uStripe: color(look.wayOut), uStripes: 0 })) }));
+
+  // Every door like on a plan. An exit only needs the quarter circle, its door already stands there.
+  const line = (points: XY[], walked: number[]): Strip => ({ points, walked });
+  const arcOf = ({ arc }: Swing) => line(arc, arc.map((_, i) => i / (arc.length - 1)));
+  const open = look.swing === null ? [] : floor.doors.map((door) => swingOf(door, floor.walls));
+  const swings = look.swing === null ? [] : [
+    { open: null, strips: open.map(arcOf), uLeast: 1, tone: look.swing },
+    { open: null, strips: open.map(({ leaf }) => line(leaf, [0, 0])), uLeast: 1.75, tone: look.swing },
+    ...doors.map(({ exit }) => ({ open: exit.id, strips: [arcOf(swingOut(exit))], uLeast: 1.5, tone: look.wayOut })),
+  ].map(({ strips, uLeast, tone, open }) => ({
+    open,
+    mesh: put(keep(bandGeometry(strips)), material(shaders.swing, { uColor: color(tone), uHalf: 0, uLeast, uHeight: 0.1, uOpen: 0 }, { ...see, side: DoubleSide }), 5),
+  }));
 
   const ways = new Map<Line, Mesh<BufferGeometry, ShaderMaterial>[]>();
   const wayOf = (line: Line) => {
@@ -278,6 +295,12 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
         place(mesh, blockage.at, blockage.angle + Math.PI / 2, [wide, look.wallHeight * 0.75 * amount, 0.9], -wide / 2);
       }
 
+      for (const { open, mesh } of swings) {
+        const share = Math.max(0, moment.walls * 4 - 3) * (open === null ? 1 : (moment.light[open] ?? 0));
+        mesh.visible = share > 0;
+        mesh.material.uniforms.uOpen.value = share;
+      }
+
       for (const { exit, mesh } of doors) {
         mesh.visible = moment.walls > 0;
         placeDoor(mesh, exit, moment.light[exit.id] ?? 0, look.wallHeight * 0.92 * moment.walls);
@@ -303,14 +326,14 @@ function placeDoor(mesh: Mesh, { at, angle, width }: FloorExit, open: number, he
   place(mesh, hinge, angle - Math.PI / 2 + open * OPEN, [width, height, 0.3], 0);
 }
 
-function regionOf({ straight, outline, walls, exits }: Floor): Rect {
+function regionOf({ straight, outline, walls, exits }: Floor, margin: number): Rect {
   const points = [
     { x: 0, y: 0 }, { x: straight.width, y: straight.depth }, ...outline,
     ...walls.flatMap(({ a, b }) => [a, b]), ...exits.map(({ at }) => at),
   ];
   const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
-  const [left, top] = [Math.min(...xs) - MARGIN, Math.min(...ys) - MARGIN];
-  return { x: left, y: top, width: Math.max(...xs) + MARGIN - left, height: Math.max(...ys) + MARGIN - top };
+  const [left, top] = [Math.min(...xs) - margin, Math.min(...ys) - margin];
+  return { x: left, y: top, width: Math.max(...xs) + margin - left, height: Math.max(...ys) + margin - top };
 }
 
 function geometryOf(attributes: Record<string, [ArrayLike<number>, number]>, index?: ArrayLike<number>) {

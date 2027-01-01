@@ -3,7 +3,9 @@ import {
   type IUniform, LinearFilter, MaxEquation, Mesh, NoBlending, OneFactor, RedFormat, RGBAFormat, Scene, ShaderMaterial, Vector2,
   Vector3, Vector4, type WebGLRenderer, WebGLRenderTarget,
 } from "three";
-import type { FloorExit, Rect, XY, XYZ } from "../floor/types";
+import { lightFrom } from "../floor/light";
+import type { Floor, Rect, XY, XYZ } from "../floor/types";
+import type { Look } from "./look";
 import { add, blur, cast } from "./shaders";
 
 // Draws where the walls' shadows fall, once, into small pictures. After that, light costs next to nothing,
@@ -14,7 +16,10 @@ const LONGER_SIDE = 1024; // Pixels.
 const SKY_SAMPLES = 51;
 const SUN_SAMPLES = 15;
 const EXITS = 3; // That many exits can have their light ready at the same time.
-const OUTSIDE = 45; // Floor units. How far behind an exit its light stands.
+const FAR = 100; // Floor units. How far from the middle of the building the light of an exit stands.
+const DOOR_SAMPLES = 15;
+const AT_DOOR = 0.9; // How far outside the door its own light starts, so the doorframe cuts it to a beam.
+const OVER_WALLS = 1.04; // Just above the walls, so what's behind them stays dark very far.
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 export type Daylight = {
@@ -27,12 +32,14 @@ export type Daylight = {
 
 type Shared = Record<string, IUniform>;
 
-export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: BufferGeometry, exits: FloorExit[], region: Rect, sunHeight: number): Daylight {
+export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: BufferGeometry, floor: Floor, region: Rect, look: Pick<Look, "sunHeight" | "wallHeight" | "doorLight">): Daylight {
   const scale = LONGER_SIDE / Math.max(region.width, region.height);
   const [width, height] = [Math.round(region.width * scale), Math.round(region.height * scale)];
   const picture = (format: typeof RedFormat | typeof RGBAFormat) =>
     new WebGLRenderTarget(width, height, { format, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
   const [four, sum, sky, ...suns] = [RGBAFormat, RedFormat, ...Array.from({ length: EXITS + 2 }, () => RedFormat)].map(picture);
+  // Where the light from an exit's own door can't get. Only for looks that have such a light.
+  const doors = look.doorLight > 0 ? Array.from({ length: EXITS }, () => picture(RedFormat)) : [];
   /** Whose light is in which picture. The first one is the light from nowhere special. */
   const owners: (string | null)[] = suns.map(() => null);
 
@@ -76,14 +83,15 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
   }
 
   const middle = { x: region.x + region.width / 2, y: region.y + region.height / 2 };
-  const lights = new Map(exits.map(({ id, at, angle }) => [id, { x: at.x + Math.cos(angle) * OUTSIDE, y: at.y + Math.sin(angle) * OUTSIDE }]));
-  const topLeft = { x: middle.x - 300, y: middle.y - 400 };
-  const from = (id: string | null) => (id === null ? topLeft : (lights.get(id) ?? topLeft));
+  const from = (id: string | null, far = id === null ? 5 * FAR : FAR): XY => {
+    const angle = lightFrom(floor, id);
+    return { x: middle.x + Math.cos(angle) * far, y: middle.y + Math.sin(angle) * far };
+  };
 
   /** The sun is a disc, so shadows get softer the longer they are. */
   function sunAt({ x, y }: XY): XYZ[] {
     const away = Math.hypot(x - middle.x, y - middle.y);
-    const high = away * Math.tan(sunHeight);
+    const high = away * Math.tan(look.sunHeight);
     return Array.from({ length: SUN_SAMPLES }, (_, i) => {
       const size = Math.hypot(away, high) * 0.11 * Math.sqrt((i + 0.5) / SUN_SAMPLES);
       const [aside, up] = [Math.cos(i * GOLDEN) * size, Math.sin(i * GOLDEN) * size];
@@ -100,7 +108,18 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
     });
     draw(sky, samples, 0.45);
   }
-  const drawSun = (slot: number) => draw(suns[slot], sunAt(from(owners[slot])), 0.3);
+  function drawSun(slot: number) {
+    draw(suns[slot], sunAt(from(owners[slot])), 0.3);
+    const exit = floor.exits.find(({ id }) => id === owners[slot]);
+    if (!exit || !doors[slot - 1]) return;
+    const { at, angle, width } = exit;
+    const samples = Array.from({ length: DOOR_SAMPLES }, (_, i): XYZ => {
+      const aside = ((i + 0.5) / DOOR_SAMPLES - 0.5) * width;
+      return [at.x + Math.cos(angle) * AT_DOOR - Math.sin(angle) * aside, look.wallHeight * OVER_WALLS, at.y + Math.sin(angle) * AT_DOOR + Math.cos(angle) * aside];
+    });
+    draw(doors[slot - 1], samples, 0.5);
+    shared.uDoors.value[slot - 1].set(at.x, at.y);
+  }
 
   const all = () => {
     drawSky();
@@ -109,12 +128,13 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
     });
   };
   all();
+  doors.forEach(({ texture }, i) => (shared[`uDoor${i + 1}`].value = texture));
   shared.uSky.value = sky.texture;
   suns.forEach(({ texture }, slot) => (shared[`uSun${slot}`].value = texture));
 
   return {
     set(light) {
-      const shares = Object.entries(light).filter(([id, share]) => share > 0 && lights.has(id)).sort((p, q) => q[1] - p[1]).slice(0, EXITS);
+      const shares = Object.entries(light).filter(([id, share]) => share > 0 && floor.exits.some((exit) => exit.id === id)).sort((p, q) => q[1] - p[1]).slice(0, EXITS);
       const wanted = shares.map(([id]) => id);
       const amounts = [1, 0, 0, 0];
       const toward = new Vector2();
@@ -140,7 +160,7 @@ export function createDaylight(renderer: WebGLRenderer, shared: Shared, walls: B
     },
     again: all,
     dispose() {
-      for (const target of [four, sum, sky, ...suns]) target.dispose();
+      for (const target of [four, sum, sky, ...suns, ...doors]) target.dispose();
       for (const one of Object.values(materials)) one.dispose();
       everything.dispose();
     },

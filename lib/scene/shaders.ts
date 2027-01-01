@@ -18,12 +18,23 @@ uniform sampler2D uSky, uSun0, uSun1, uSun2, uSun3;
 uniform vec4 uSuns;   // How much light comes from each.
 uniform vec2 uShade;  // How dark the sky's and the sun's shade gets.
 uniform float uWalls, uDim;
+uniform sampler2D uDoor1, uDoor2, uDoor3;
+uniform vec2 uDoors[3];    // Where the exits are that have their light ready.
+uniform vec2 uDoorLight;   // How strong it is, and how far it gets.
 vec2 regionUv(vec2 at) { return (at - uRegion.xy) / uRegion.zw; }
 /** x: how much of the sky is hidden. y: how much of the sun is. */
 vec2 shadeAt(vec2 at) {
   vec2 uv = regionUv(at);
   float sun = dot(vec4(texture(uSun0, uv).r, texture(uSun1, uv).r, texture(uSun2, uv).r, texture(uSun3, uv).r), uSuns);
   return vec2(texture(uSky, uv).r, sun) * uWalls;
+}
+/** How much light gets here through the door of the exit. */
+float doorLight(vec2 at) {
+  if (uDoorLight.x == 0.0) return 0.0;
+  vec2 uv = regionUv(at);
+  vec3 away = vec3(distance(at, uDoors[0]), distance(at, uDoors[1]), distance(at, uDoors[2])) / uDoorLight.y;
+  vec3 open = 1.0 - vec3(texture(uDoor1, uv).r, texture(uDoor2, uv).r, texture(uDoor3, uv).r);
+  return uDoorLight.x * uWalls * dot(open / (1.0 + away * away * 4.0), uSuns.yzw);
 }
 vec3 dimmed(vec3 color) { return color * (1.0 - 0.6 * uDim); }
 `;
@@ -108,6 +119,7 @@ void main() {
 
   vec2 shade = shadeAt(vAt);
   vec3 floorColor = uFloor * ink * (1.0 - uShade.x * shade.x) * (1.0 - uShade.y * shade.y);
+  floorColor = mix(floorColor, ink, doorLight(vAt));
   color = vec4(dimmed(mix(raw, floorColor, uClean)), alpha);
 }`,
 };
@@ -126,11 +138,21 @@ in vec2 vAt;
 out vec4 color;
 uniform sampler2D uEdge;
 uniform float uTrim, uPlate;
+uniform vec2 uToLight;
+uniform vec2 uCast;  // How dark the shadow away from the light is, and how long.
 ${LIGHT}
 void main() {
   float away = -texture(uEdge, regionUv(vAt)).r;
   float reach = 2.0 + 3.0 * uPlate;
-  color = vec4(0.0, 0.0, 0.0, uTrim * 0.28 * pow(1.0 - clamp(away / reach, 0.0, 1.0), 2.0));
+  float dark = 0.28 * pow(1.0 - clamp(away / reach, 0.0, 1.0), 2.0);
+  // Looks toward the light. If the building is in the way, it's in its shadow. The further away, the softer.
+  float shaded = 0.0;
+  for (int i = 1; uCast.x > 0.0 && i <= 20; i++) {
+    float far = float(i) / 20.0;
+    float inside = texture(uEdge, regionUv(vAt + uToLight * uCast.y * uWalls * far)).r;
+    shaded = max(shaded, smoothstep(-0.2 - 1.6 * far, 0.2 + 1.6 * far, inside) * (1.0 - 0.45 * far));
+  }
+  color = vec4(0.03, 0.06, 0.09, uTrim * max(dark, uCast.x * shaded));
 }`,
 };
 
@@ -181,7 +203,7 @@ void main() {
   vec2 shade = shadeAt(vAt.xy + vNormal.xz * 0.4) * (1.0 - vAt.z);
   float sunlight = max(dot(vNormal.xz, uToLight), 0.0) * (1.0 - shade.y);
   float light = (0.84 + 0.16 * sunlight) * (1.0 - 0.8 * uShade.x * shade.x) * mix(0.93, 1.0, vAt.z);
-  color = vec4(dimmed(uWall * light), 1.0);
+  color = vec4(dimmed(mix(uWall * light, vec3(1.0), doorLight(vAt.xy + vNormal.xz * 0.4) * (0.5 + 0.5 * max(dot(vNormal.xz, uToLight), 0.0)))), 1.0);
 }`,
 };
 
@@ -288,6 +310,21 @@ uniform vec3 uColor;
 uniform float uDrawn;
 ${INSIDE}
 void main() { color = vec4(uColor, inside(abs(vEdge), 1.0) * uDrawn); }`,
+};
+
+/** Doors like on a plan. The quarter circle appears behind the door's handle while it swings open. */
+export const swing = {
+  vertex: BAND,
+  fragment: /* glsl */ `
+in float vEdge, vWalked, vHalf;
+out vec4 color;
+uniform vec3 uColor;
+uniform float uOpen;
+${INSIDE}
+void main() {
+  if (vWalked > uOpen) discard;
+  color = vec4(uColor, inside(abs(vEdge), 1.0) * min(1.0, uOpen * 8.0));
+}`,
 };
 
 /** The wave that looks for the exits. */

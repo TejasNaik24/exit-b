@@ -6,6 +6,7 @@ import { atDoor, type Label, type Placed, placeLabels } from "@/lib/floor/labels
 import { type FloorSign, signsOn } from "@/lib/floor/signs";
 import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
 import { reachedAt } from "@/lib/floor/wave";
+import { dipAt } from "@/lib/motion/dip";
 import { createDirector, type Director, type Frame } from "@/lib/motion/director";
 import type { Plan } from "@/lib/motion/ways";
 import { fitLook, type Look } from "@/lib/scene/look";
@@ -13,6 +14,8 @@ import { useTheater } from "./FloorTheater";
 
 /** Which of the four answers: the way out or the other one, with stairs or without. */
 export type Wish = { isBlocked: boolean; noStairs: boolean };
+
+export type Says = Wish & { isClosed: boolean };
 
 type Props = Partial<Wish> & {
   /** For another map, give the component another `key`. */
@@ -36,8 +39,8 @@ type Props = Partial<Wish> & {
   /** It's drawn for the first time. Now the normal picture can go. */
   onReady?: () => void;
   onBuilt?: () => void;
-  /** What the words should be about. That changes a moment after the button, once you have seen why. */
-  onSays?: (wish: Wish) => void;
+  /** What the words should be about. That changes a moment after the button, once you have seen why. First Exit A closes, then the words change. */
+  onSays?: (says: Says) => void;
 };
 
 const HOME: View = { turn: 0, tilt: 0.58, zoom: 1, focus: { x: 50, y: 30 } };
@@ -53,7 +56,7 @@ export function Floor({
   const layer = useRef<HTMLDivElement>(null);
   const sizes = useRef(new Map<string, Size>());
   const stage = useRef<{ director: Director; wake(): void } | null>(null);
-  const [says, setSays] = useState({ isBlocked, noStairs, isClosed: isBlocked });
+  const [says, setSays] = useState<Says>({ isBlocked, noStairs, isClosed: isBlocked });
 
   const ways = noStairs ? plan.stepFree : plan.ways;
   const rest = isBlocked ? ways.blocked : ways.normal;
@@ -114,9 +117,10 @@ export function Floor({
     const wish: Wish = found ? { isBlocked: about === found.blocked, noStairs: found === plan.stepFree } : says;
     const exit = (wish.noStairs ? plan.stepFree : plan.ways).a?.destination.id;
     const isClosed = exit !== undefined && (moment.closed[exit] ?? 0) > 0.5;
-    const isNew = wish.isBlocked !== says.isBlocked || wish.noStairs !== says.noStairs;
-    if (isNew) onSays?.({ isBlocked: wish.isBlocked, noStairs: wish.noStairs });
-    if (isNew || isClosed !== says.isClosed) setSays({ isBlocked: wish.isBlocked, noStairs: wish.noStairs, isClosed });
+    if (wish.isBlocked === says.isBlocked && wish.noStairs === says.noStairs && isClosed === says.isClosed) return;
+    const next = { isBlocked: wish.isBlocked, noStairs: wish.noStairs, isClosed };
+    onSays?.(next);
+    setSays(next);
   });
 
   const tell = useEffectEvent((news: "ready" | "built") => (news === "ready" ? onReady : onBuilt)?.());
@@ -130,7 +134,8 @@ export function Floor({
       play: { floor: plan.floor, photo, size: plan.size, light, wave: plan.wave, look: fitted },
       direct(_, passed) {
         frame = director.next(passed);
-        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, ...aim(), again: frame.isMoving };
+        const dim = fitted.dip * dipAt(frame.moment);
+        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim, ...aim(), again: frame.isMoving };
       },
       drawn(camera, _, screen) {
         before = putUp(camera, screen, frame, before);
