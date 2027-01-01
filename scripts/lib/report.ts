@@ -1,3 +1,4 @@
+import type { Tokens } from "../../lib/sign/readSign";
 import type { Route } from "../../lib/sign/route";
 import type { Sign } from "../../lib/sign/schema";
 import { COLORS } from "./overlay";
@@ -11,6 +12,9 @@ export type Result =
       /** With its thinking level, if it was given one: gemini-helium@low. */
       model: string;
       seconds: number;
+      tokens: Tokens | null;
+      /** US dollars on the paid tier. null if unknown. */
+      cost: number | null;
       cached: boolean;
       sign: Sign;
       /** The route the app would give. */
@@ -33,21 +37,26 @@ export function sameExit(sign: Sign, green: Route | null): "yes" | "no" | "none 
   return green?.destination.id === endId ? "yes" : "no";
 }
 
+const dollars = (cost: number | null) => (cost === null ? "unknown" : `$${cost.toFixed(4)}`);
+
+const count = (tokens: number) => tokens.toLocaleString("en-US");
+
 const countExits = (sign: Sign) => sign.nodes.filter((node) => node.kind === "exit").length;
 
-export const TABLE_HEAD = ["Photo", "Model", "Seconds", "Exits", "You are here", "Same exit"];
+export const TABLE_HEAD = ["Photo", "Model", "Seconds", "Cost", "Exits", "You are here", "Same exit"];
 
 export function tableRow(result: Result): string[] {
   const { photo, model } = result;
   if (!result.ok) {
     const error = result.error.replace(/\s+/g, " ");
-    return [photo, model, error.length > 60 ? `${error.slice(0, 59)}…` : error, "-", "-", "-"];
+    return [photo, model, error.length > 60 ? `${error.slice(0, 59)}…` : error, "-", "-", "-", "-"];
   }
-  const { sign, green, seconds } = result;
+  const { sign, green, seconds, cost } = result;
   return [
     photo,
     model,
     seconds.toFixed(1),
+    dollars(cost),
     String(countExits(sign)),
     sign.youAreHere ? "yes" : "no",
     sameExit(sign, green),
@@ -62,13 +71,15 @@ const list = (title: string, items: string[]) =>
 function card(result: Result): string {
   const title = `<h3>${escapeHtml(result.model)}</h3>`;
   if (!result.ok) return `<article>${title}<p class="bad">${escapeHtml(result.error)}</p></article>`;
-  const { sign, green, backup, seconds, overlay } = result;
+  const { sign, green, backup, seconds, tokens, cost, overlay } = result;
   const noRoute = sign.youAreHere ? "No route found" : "No route: can't tell where you are";
   const directions = (title: string, route: Route | null, missing: string) =>
     `<h4>${title}</h4><p class="${route ? "directions" : "bad"}">${escapeHtml(route?.text ?? missing)}</p>`;
   const src = escapeHtml(overlay.split("/").map(encodeURIComponent).join("/"));
   const facts = [
     `${seconds.toFixed(1)} s`,
+    cost === null ? "cost unknown" : dollars(cost),
+    tokens ? `${count(tokens.input)} tokens in, ${count(tokens.output)} out, ${count(tokens.thinking)} thinking` : "",
     `${countExits(sign)} exits`,
     `you are here: ${sign.youAreHere ? "found" : "not found"}`,
     `same exit: ${sameExit(sign, green)}`,
@@ -81,6 +92,17 @@ function card(result: Result): string {
 ${directions("Directions (green)", green, noRoute)}
 ${green ? directions("If that exit is blocked (orange)", backup, "No route left") : ""}
 ${list("Warnings", sign.warnings)}${list("Gemini was unsure about", sign.unsure)}</article>`;
+}
+
+/** The average for each setup, over the readings whose cost is known. */
+function costPerSign(results: Result[]): string {
+  const costs = new Map<string, number[]>();
+  for (const result of results) {
+    if (result.ok && result.cost !== null) costs.set(result.model, [...(costs.get(result.model) ?? []), result.cost]);
+  }
+  return [...costs]
+    .map(([model, each]) => `<li>${escapeHtml(model)}: ${dollars(each.reduce((a, b) => a + b) / each.length)} per sign</li>`)
+    .join("");
 }
 
 const LEGEND: [keyof typeof COLORS, string][] = [
@@ -135,6 +157,8 @@ export function buildPage(results: Result[], testSet: TestSign[] = []): string {
 </style>
 <h1>Exit B sign readings</h1>
 <table>${cells("th", TABLE_HEAD)}${results.map((result) => cells("td", tableRow(result))).join("")}</table>
+<p>Cost is what the paid tier charges, with thinking at the output price. The free tier charges nothing.</p>
+<ul>${costPerSign(results)}</ul>
 <p>"Same exit" says if our route ends where the first route drawn on the sign does. Both come from the same reading, so a yes doesn't prove the map was read correctly. Check the pictures.</p>
 <ul class="legend">${LEGEND.map(([key, name]) => `<li><span style="background:${COLORS[key]}"></span>${name}</li>`).join("")}</ul>
 ${photos

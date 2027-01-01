@@ -34,6 +34,16 @@ describe("parseSign", () => {
     expect(() => parseSign({ ...floor, youAreHere: [1001, 500] })).toThrow(/youAreHere/);
   });
 
+  // Readings saved before the field existed don't have it.
+  test.each([["missing", undefined], ["unreadable", "maybe"]])(
+    "keeps a reading whose insideRoom is %s, as unknown",
+    (_name, insideRoom) => {
+      const sign = parseSign({ ...floor, insideRoom });
+      expect(sign.insideRoom).toBeNull();
+      expect(sign.nodes).toEqual(floor.nodes);
+    },
+  );
+
   test("drops an edge from a node to itself, with a warning", () => {
     const sign = parseSign({ ...floor, edges: [...floor.edges, { from: "J1", to: "J1" }] });
     expect(sign.edges).toEqual(floor.edges);
@@ -135,7 +145,7 @@ describe("signJsonSchema", () => {
 
   test("asks for every field, in the agreed order", () => {
     expect(signJsonSchema.required).toEqual([
-      "isEvacuationMap", "floorLabel", "mapCorners", "youAreHere", "nodes", "edges", "doors",
+      "isEvacuationMap", "floorLabel", "mapCorners", "youAreHere", "insideRoom", "nodes", "edges", "doors",
       "printedRoutes", "unsure",
     ]);
   });

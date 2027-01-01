@@ -18,8 +18,8 @@ type Sides = { left: number; right: number };
 
 export type Step = {
   /**
-   * out is from a room to the hallway. keep-left and keep-right are for forks, where more than one
-   * way is roughly straight ahead.
+   * out is from a room to the hallway. Someone in an open area gets a direction instead.
+   * keep-left and keep-right are for forks, where more than one way is roughly straight ahead.
    */
   turn: "out" | "straight" | "left" | "right" | "around" | "keep-left" | "keep-right" | "arrive";
   /** null when the doors on this stretch can't be counted reliably. */
@@ -39,8 +39,8 @@ export type Route = {
   nodeIds: string[];
   /** Pixels in the photo, one for each of `nodeIds`. */
   points: { x: number; y: number }[];
-  /** Where the person is, in pixels, if they first have to go out to the hallway. `points` begins in the hallway. */
-  room: { x: number; y: number } | null;
+  /** Where the person is, in pixels, if they first have to get to the hallway. `points` begins in the hallway. */
+  offHallway: { x: number; y: number } | null;
   destination: { id: string; kind: NodeKind; label: string | null };
   steps: Step[];
   text: string;
@@ -58,7 +58,7 @@ const SAME_PLACE = 0.015; // Points closer than this are the same place, given h
 const CENTRE_LINE = 0.005; // A door closer than this to the middle of the hallway has no clear side.
 const SHORT_BRANCH = 0.05; // A branch to an exit shorter than this looks like a door, not a hallway.
 const FAR_DOOR = 0.05; // A door further than this from its hallway was probably misread.
-const IN_ROOM = 0.02; // Further than this from every hallway, the person is in a room.
+const OFF_HALLWAY = 0.02; // Further than this from every hallway, the person first has to get to one.
 const FAR_PERSON = 0.15; // Further than this from every hallway, the person's own hallway is missing.
 
 // Exits, stairs, elevators and refuges are places a hallway leads to, not places in the hallway.
@@ -182,7 +182,9 @@ export function findRoute(
   const person = toPixels(sign.youAreHere);
   const nearest = measure(person)[0];
   if (nearest.distance > FAR_PERSON * diagonal) return null;
-  const room = nearest.distance > IN_ROOM * diagonal ? person : null;
+  const offHallway = nearest.distance > OFF_HALLWAY * diagonal ? person : null;
+  // If the reading doesn't say, a marker that far off is most likely in a room.
+  const isInRoom = offHallway !== null && sign.insideRoom !== false;
   const startNode =
     [nearest.hallway.a, nearest.hallway.b]
       .map((id) => ({ id, away: distance(nearest.point, position.get(id)!) }))
@@ -374,8 +376,10 @@ export function findRoute(
 
   const steps: Step[] = [];
   const walks: { legs: Leg[]; insideStops: Hallway[] }[] = []; // One for each step.
-  // Facing the sign, the top of the map is straight ahead. Coming out of a room, it's the way they walked.
-  let heading: XY = room ? minus(placeOf(START_ID), room) : { x: 0, y: -1 };
+  // Facing the sign, the top of the map is straight ahead. Once in the hallway, it's the way they walked to get there.
+  const facing: XY = { x: 0, y: -1 };
+  let heading = offHallway ? minus(placeOf(START_ID), offHallway) : facing;
+  const turnToHallway = turnFor(degreesBetween(facing, heading));
   const isAlreadyThere = stops.length === 2 && between(START_ID, end.id) <= samePlace;
   for (let i = 1; i < stops.length && !isAlreadyThere; i++) {
     const from = stops[i - 1][stops[i - 1].length - 1];
@@ -397,10 +401,8 @@ export function findRoute(
       lastWalk.legs.push(leg);
       lastWalk.insideStops.push(...insideStops);
     } else {
-      let turn: Step["turn"] = degrees > 0 ? "right" : "left";
-      if (Math.abs(degrees) > AROUND_DEGREES) turn = "around";
+      let turn: Step["turn"] = turnFor(degrees);
       if (isStraight) {
-        turn = "straight";
         if (rivals.length > 0 && rivals.every((rival) => rival.degrees < degrees)) turn = "keep-right";
         if (rivals.length > 0 && rivals.every((rival) => rival.degrees > degrees)) turn = "keep-left";
       }
@@ -424,10 +426,10 @@ export function findRoute(
 
   // The door of the person's own room is most likely the closest one on their side of the hallway.
   const ownDoor =
-    room &&
+    isInRoom &&
     doors
-      .filter(({ at }) => dot(minus(at, position.get(START_ID)!), minus(room, position.get(START_ID)!)) > 0)
-      .sort((p, q) => distance(p.at, room) - distance(q.at, room))[0];
+      .filter(({ at }) => dot(minus(at, position.get(START_ID)!), minus(offHallway, position.get(START_ID)!)) > 0)
+      .sort((p, q) => distance(p.at, offHallway) - distance(q.at, offHallway))[0];
 
   type Passed = "left" | "right" | "no" | "unclear";
   function passDoor({ at, isFar }: PlacedDoor, { from, to }: Leg): Passed {
@@ -464,12 +466,13 @@ export function findRoute(
 
   steps.forEach((step, i) => {
     step.doors = countDoors(walks[i]);
-    step.text = [turnText(step.turn, i === 0 && !room), passText(step)].filter(Boolean).join(" ");
+    step.text = [turnText(step.turn, i === 0 && !offHallway), passText(step)].filter(Boolean).join(" ");
   });
   const plainStep = (turn: Step["turn"], text: string): Step => {
     return { turn, doors: null, hallways: { left: 0, right: 0 }, exits: { left: 0, right: 0 }, text };
   };
-  if (room) steps.unshift(plainStep("out", "Go out to the hallway."));
+  if (isInRoom) steps.unshift(plainStep("out", "Go out to the hallway."));
+  else if (offHallway) steps.unshift(plainStep(turnToHallway, toHallwayText(turnToHallway)));
   steps.push(plainStep("arrive", arriveText(end)));
 
   return {
@@ -477,11 +480,24 @@ export function findRoute(
     label: printed?.label ?? null,
     nodeIds: path,
     points: path.map((id) => position.get(id)!),
-    room,
+    offHallway,
     destination: { id: end.id, kind: end.kind, label: end.label },
     steps,
     text: steps.map((step) => step.text).join(" "),
   };
+}
+
+type PlainTurn = "straight" | "left" | "right" | "around";
+
+function turnFor(degrees: number): PlainTurn {
+  if (Math.abs(degrees) < STRAIGHT_DEGREES) return "straight";
+  if (Math.abs(degrees) > AROUND_DEGREES) return "around";
+  return degrees > 0 ? "right" : "left";
+}
+
+function toHallwayText(turn: PlainTurn): string {
+  if (turn === "around") return "Turn around and go to the hallway.";
+  return `Go ${turn === "straight" ? "straight ahead" : turn} to the hallway.`;
 }
 
 function turnText(turn: Step["turn"], isFirst: boolean): string {

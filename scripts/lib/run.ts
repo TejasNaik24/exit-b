@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { MissingKeyError } from "../../lib/gemini";
 import { findBackup } from "../../lib/sign/backup";
 import {
-  ModelUnavailableError, readerFingerprint, SignReadError, type readSign, type Resolution, type ThinkingLevel,
+  ModelUnavailableError, readerFingerprint, SignReadError,
+  type readSign, type Resolution, type ThinkingLevel, type Tokens,
 } from "../../lib/sign/readSign";
 import { findRoute } from "../../lib/sign/route";
 import { parseSign, type Sign } from "../../lib/sign/schema";
+import { costOf } from "./cost";
 import { drawOverlay } from "./overlay";
 import { isPhoto, preparePhoto, type Photo } from "./photo";
 import { buildPage, type Result } from "./report";
@@ -40,6 +42,7 @@ type Saved = {
   readAt: string;
   seconds: number;
   calls: number;
+  tokens: Tokens | null;
   /** Gemini's answer, unchanged. It is checked again on every run, so fixes to our code reach it for free. */
   reading: unknown;
 };
@@ -53,10 +56,13 @@ export function cacheKey(parts: {
     .digest("hex");
 }
 
-async function load(file: string, key: string): Promise<{ sign: Sign; seconds: number } | null> {
+type Reading = { sign: Sign; seconds: number; tokens: Tokens | null };
+
+async function load(file: string, key: string): Promise<Reading | null> {
   try {
     const saved = JSON.parse(await readFile(file, "utf8")) as Saved;
-    return saved.key === key ? { sign: parseSign(saved.reading), seconds: saved.seconds } : null;
+    if (saved.key !== key) return null;
+    return { sign: parseSign(saved.reading), seconds: saved.seconds, tokens: saved.tokens };
   } catch {
     return null;
   }
@@ -108,20 +114,22 @@ export async function runSigns(options: RunOptions, { read, sleep, log }: Depend
           hasCalled = true;
           log(`${photo}: reading with ${setup}...`);
           const image = { data: prepared.data, mimeType: "image/jpeg" };
-          const { sign, raw, ms, calls } = await read(image, model, { resolution, thinking });
-          result = { sign, seconds: ms / 1000 };
+          const { sign, raw, ms, calls, tokens } = await read(image, model, { resolution, thinking });
+          result = { sign, seconds: ms / 1000, tokens };
           const saved: Saved = {
-            key, model, thinking, resolution, readAt: new Date().toISOString(), seconds: result.seconds, calls, reading: raw,
+            key, model, thinking, resolution, readAt: new Date().toISOString(),
+            seconds: result.seconds, calls, tokens, reading: raw,
           };
           await writeFile(join(folder, `${name}.json`), JSON.stringify(saved, null, 2));
         }
-        const { sign, seconds } = result;
+        const { sign, seconds, tokens } = result;
+        const cost = costOf(model, tokens);
         const green = findRoute(sign, prepared);
         const backup = green && findBackup(sign, prepared, green);
         const overlay = `${photo}/${name}.overlay.jpg`;
         await drawOverlay(join(folder, "photo.jpg"), prepared, sign, { green, backup }, join(resultsDir, overlay));
         log(`${photo}: ${setup} ${cached ? "already saved" : `took ${seconds.toFixed(1)} s`}`);
-        results.push({ ok: true, photo, model: setup, seconds, cached, sign, green, backup, overlay });
+        results.push({ ok: true, photo, model: setup, seconds, tokens, cost, cached, sign, green, backup, overlay });
       } catch (error) {
         if (error instanceof MissingKeyError) throw error;
         const { message } = error as Error;

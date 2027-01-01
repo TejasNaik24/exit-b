@@ -58,6 +58,13 @@ export const signSchema = z.object({
     .nullable()
     .describe("Corners of the floor plan drawing, not of the whole sign. null if this isn't an evacuation map."),
   youAreHere: pointSchema.nullable().describe("The you-are-here marker as [y, x], or null if there isn't one"),
+  insideRoom: z
+    .boolean()
+    .nullable()
+    .describe(
+      "true if the you-are-here marker is inside a closed room, false if it's in a hallway, lobby or open area, " +
+        "null if there is no marker",
+    ),
   nodes: z.array(nodeSchema),
   edges: z.array(edgeSchema).describe("Walkable hallways, each joining two nodes"),
   doors: z.array(doorSchema),
@@ -101,6 +108,7 @@ export class SignFormatError extends Error {
 const coreSchema = signSchema.extend({
   floorLabel: signSchema.shape.floorLabel.catch(null),
   mapCorners: signSchema.shape.mapCorners.catch(null),
+  insideRoom: signSchema.shape.insideRoom.catch(null), // Older saved readings don't have it.
   nodes: z.array(
     nodeSchema.extend({
       label: nodeSchema.shape.label.catch(null),

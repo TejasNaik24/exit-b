@@ -20,7 +20,7 @@ npm run models      # list the models your key can call
 npm run signs       # read every photo and draw the routes
 ```
 
-Open `results/index.html` to compare them. Each photo shows the right answer, the route the app would give in green, and its backup in orange for when that exit is blocked.
+Open `results/index.html` to compare them. Each photo shows the right answer, the route the app would give in green, and its backup in orange for when that exit is blocked. It also shows how long each reading took and what it would cost on the paid tier.
 
 The 15 photos and their answers are listed in `scripts/test-set.json`, and credited in [CREDITS.md](CREDITS.md). You can add your own photos to `test-signs/` too (HEIC, JPEG, PNG or WebP). HEIC needs macOS.
 

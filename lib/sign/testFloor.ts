@@ -20,6 +20,7 @@ export function testReading(changes: Partial<SignReading> = {}): SignReading {
       bottomLeft: [900, 50],
     },
     youAreHere: [520, 550],
+    insideRoom: false,
     nodes: [
       { id: "J1", point: [500, 400], kind: "junction", label: null, needsStairs: null },
       { id: "J2", point: [500, 700], kind: "junction", label: null, needsStairs: null },

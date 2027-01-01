@@ -12,6 +12,8 @@ const result = (changes: Partial<Extract<Result, { ok: true }>> = {}): Result =>
   photo: "IMG_1.HEIC",
   model: "model-a",
   seconds: 3.21,
+  tokens: { input: 3412, output: 2000, thinking: 12500 },
+  cost: 0.03727,
   cached: false,
   sign: floor,
   green: green(),
@@ -50,13 +52,17 @@ describe("sameExit", () => {
 });
 
 describe("tableRow", () => {
-  test("shows the six columns", () => {
-    expect(tableRow(result())).toEqual(["IMG_1.HEIC", "model-a", "3.2", "3", "yes", "no"]);
+  test("shows every column", () => {
+    expect(tableRow(result())).toEqual(["IMG_1.HEIC", "model-a", "3.2", "$0.0373", "3", "yes", "no"]);
+  });
+
+  test("doesn't show an unknown cost as free", () => {
+    expect(tableRow(result({ cost: null }))[3]).toBe("unknown");
   });
 
   test("shows why a reading failed", () => {
     const failed: Result = { ok: false, photo: "IMG_1.HEIC", model: "model-a", error: "daily limit" };
-    expect(tableRow(failed)).toEqual(["IMG_1.HEIC", "model-a", "daily limit", "-", "-", "-"]);
+    expect(tableRow(failed)).toEqual(["IMG_1.HEIC", "model-a", "daily limit", "-", "-", "-", "-"]);
   });
 });
 
@@ -72,6 +78,23 @@ describe("buildPage", () => {
     expect(page).toContain("Blurry corner");
     expect(page).toContain("Skipped: daily limit");
     expect(page).toContain('src="IMG_1.HEIC/model-a.high.overlay.jpg"');
+  });
+
+  test("shows the tokens and the cost of each reading", () => {
+    const page = buildPage([result()]);
+    expect(page).toContain("3,412 tokens in, 2,000 out, 12,500 thinking");
+    expect(page).toContain("$0.0373");
+    expect(buildPage([result({ tokens: null, cost: null })])).toContain("cost unknown");
+  });
+
+  // A setup's cost is easier to judge as one number than as 15.
+  test("shows the average cost per sign for each setup, leaving out failures", () => {
+    const page = buildPage([
+      result({ cost: 0.01 }), result({ cost: 0.03 }), result({ model: "model-b", cost: 0.5 }),
+      { ok: false, photo: "IMG_1.HEIC", model: "model-b", error: "Skipped: daily limit" },
+    ]);
+    expect(page).toContain("model-a: $0.0200 per sign");
+    expect(page).toContain("model-b: $0.5000 per sign");
   });
 
   test("says so when no route was found", () => {

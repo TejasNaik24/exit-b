@@ -50,7 +50,15 @@ export type CreateFn = (request: {
   input: (ImageInput | TextInput)[];
   generation_config?: { thinking_level: ThinkingLevel };
   response_format: { type: "text"; mime_type: "application/json"; schema: Record<string, unknown> };
-}) => Promise<{ status?: string; output_text?: string; continuation_ids?: string[] }>;
+}) => Promise<{
+  status?: string;
+  output_text?: string;
+  continuation_ids?: string[];
+  usage?: { total_input_tokens?: number; total_output_tokens?: number; total_thought_tokens?: number };
+}>;
+
+/** What Gemini counted for one reading, over every call it took. `output` doesn't include `thinking`. */
+export type Tokens = { input: number; output: number; thinking: number };
 
 /** The model is out of quota or too busy. Trying again soon won't help. */
 export class ModelUnavailableError extends Error {
@@ -121,7 +129,7 @@ export async function readSign(
     create?: CreateFn;
     sleep?: (ms: number) => Promise<void>;
   } = {},
-): Promise<{ sign: Sign; raw: unknown; ms: number; calls: number }> {
+): Promise<{ sign: Sign; raw: unknown; ms: number; calls: number; tokens: Tokens | null }> {
   const { resolution = "high", thinking, create = callGemini, sleep = pause } = options;
   const image: ImageInput = {
     type: "image",
@@ -131,6 +139,18 @@ export async function readSign(
   };
   let ms = 0;
   let calls = 0;
+  let tokens: Tokens | null = { input: 0, output: 0, thinking: 0 };
+
+  function addTokens(usage: Awaited<ReturnType<CreateFn>>["usage"]) {
+    // Too few would look like a bargain, so one missing count makes the total unknown.
+    if (!tokens || usage?.total_input_tokens === undefined || usage.total_output_tokens === undefined) {
+      tokens = null;
+      return;
+    }
+    tokens.input += usage.total_input_tokens;
+    tokens.output += usage.total_output_tokens;
+    tokens.thinking += usage.total_thought_tokens ?? 0;
+  }
 
   async function ask(text: string) {
     for (let retry = 0; ; retry++) {
@@ -147,6 +167,7 @@ export async function readSign(
         });
         ms += performance.now() - start;
         calls += Math.max(0, (answer.continuation_ids?.length ?? 1) - 1);
+        addTokens(answer.usage);
         return answer;
       } catch (thrown) {
         const error = unwrap(thrown);
@@ -172,7 +193,7 @@ export async function readSign(
     try {
       if (status !== "completed") throw new Error(`The answer was not finished (status: ${status})`);
       const raw: unknown = JSON.parse(text);
-      return { sign: parseSign(raw), raw, ms: Math.round(ms), calls };
+      return { sign: parseSign(raw), raw, ms: Math.round(ms), calls, tokens };
     } catch (error) {
       const problem = (error as Error).message;
       if (attempt === 2) throw new SignReadError(`Unusable reading, twice. ${problem}`, text);

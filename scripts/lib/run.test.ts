@@ -15,7 +15,9 @@ let options: RunOptions;
 let calls: string[];
 let waits: number[];
 
-const answer = async (raw: unknown = testReading()) => ({ sign: parseSign(raw), raw, ms: 1500, calls: 1 });
+const answer = async (raw: unknown = testReading()) => ({
+  sign: parseSign(raw), raw, ms: 1500, calls: 1, tokens: { input: 3000, output: 2000, thinking: 500 },
+});
 const deps = (read: (model: string) => ReturnType<typeof answer> = () => answer()) => ({
   read: async (_photo: unknown, model: string) => {
     calls.push(model);
@@ -67,6 +69,18 @@ describe("runSigns", () => {
       green: { source: "printed", destination: { id: "A" } },
       backup: { source: "computed", destination: { id: "C" } },
     });
+  });
+
+  test("saves the token counts, and works out the cost again from them on a rerun", async () => {
+    const setups = ["gemini-3.5-flash-lite@high", "model-a"].map(parseSetup);
+    const only = { ...options, only: "one.jpg", setups };
+    await runSigns(only, deps());
+    const file = join(options.resultsDir, "one.jpg/gemini-3.5-flash-lite@high.high.json");
+    const tokens = { input: 3000, output: 2000, thinking: 500 };
+    expect(JSON.parse(readFileSync(file, "utf8")).tokens).toEqual(tokens);
+    const [lite, unpriced] = await runSigns(only, deps());
+    expect(lite).toMatchObject({ cached: true, tokens, cost: expect.closeTo(0.00715, 8) });
+    expect(unpriced).toMatchObject({ cached: true, tokens, cost: null });
   });
 
   test("keeps one model at two thinking levels apart", async () => {

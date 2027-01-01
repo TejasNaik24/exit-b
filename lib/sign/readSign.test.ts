@@ -3,7 +3,8 @@ import { ModelUnavailableError, readSign, SignReadError, type CreateFn, type Thi
 import { testReading } from "./testFloor";
 
 const photo = { data: Buffer.from("fake photo"), mimeType: "image/jpeg" };
-const good = { status: "completed", output_text: JSON.stringify(testReading()) };
+const usage = { total_input_tokens: 3000, total_output_tokens: 2000, total_thought_tokens: 500 };
+const good = { status: "completed", output_text: JSON.stringify(testReading()), usage };
 
 // The shape the SDK throws: HTTP status, headers, and the API's error body.
 const apiError = (status: number, code: string, headers = {}) =>
@@ -76,6 +77,26 @@ describe("readSign", () => {
     await read(create, { thinking: "low" });
     expect(requests[0]).not.toHaveProperty("generation_config");
     expect(requests[1].generation_config).toEqual({ thinking_level: "low" });
+  });
+
+  test("returns Gemini's token counts", async () => {
+    expect(await read(fakeGemini(good).create)).toMatchObject({ tokens: { input: 3000, output: 2000, thinking: 500 } });
+  });
+
+  test("counts no thinking tokens when Gemini didn't think", async () => {
+    const answer = { ...good, usage: { total_input_tokens: 3000, total_output_tokens: 2000 } };
+    expect(await read(fakeGemini(answer).create)).toMatchObject({ tokens: { input: 3000, output: 2000, thinking: 0 } });
+  });
+
+  // The rejected answer is paid for too.
+  test("adds up the tokens of both answers after a retry", async () => {
+    const bad = { ...good, output_text: "{ nope" };
+    expect(await read(fakeGemini(bad, good).create)).toMatchObject({ tokens: { input: 6000, output: 4000, thinking: 1000 } });
+  });
+
+  test("gives no token counts if any answer came without them", async () => {
+    const bad = { status: "completed", output_text: "{ nope" };
+    expect(await read(fakeGemini(bad, good).create)).toMatchObject({ calls: 2, tokens: null });
   });
 
   test("retries once with the error when the reading is rejected", async () => {

@@ -601,7 +601,7 @@ describe("an exit read right where the person stands, in the middle of another h
 
 describe("in a room off the hallway", () => {
   const toC = (youAreHere: [number, number], changes: Partial<Sign> = {}) =>
-    findRoute(testSign({ youAreHere, ...changes }), SIZE, { noStairs: true })!;
+    findRoute(testSign({ youAreHere, insideRoom: true, ...changes }), SIZE, { noStairs: true })!;
 
   test("starts by going out, and turns from the way the person walked", () => {
     const route = toC([600, 550]); // 100 px below the hallway.
@@ -619,21 +619,26 @@ describe("in a room off the hallway", () => {
 
   test("says where the room is, and keeps the rest of the route in the hallway", () => {
     const route = toC([600, 550]);
-    expect(route.room).toEqual({ x: 1100, y: 600 });
+    expect(route.offHallway).toEqual({ x: 1100, y: 600 });
     expect(route.nodeIds).toEqual([START_ID, "J1", "C"]);
     expect(route.points[0]).toEqual({ x: 1100, y: 500 });
   });
 
+  // Readings saved before Gemini was asked don't say, and a marker that far off is usually in a room.
+  test("treats a reading that doesn't say as being in a room", () => {
+    expect(toC([600, 550], { insideRoom: null }).text).toBe(toC([600, 550]).text);
+  });
+
   test("doesn't count someone within 2% of the diagonal as being in a room", () => {
     const route = toC([544, 550]); // 44 px. The limit is 44.7 px.
-    expect(route.room).toBeNull();
+    expect(route.offHallway).toBeNull();
     expect(route.text).toMatch(/^Go left\./);
     expect(toC([546, 550]).text).toMatch(/^Go out to the hallway\./);
   });
 
   test("goes straight on into a hallway that starts at the door", () => {
     const sign = floorOf([500, 400], [["W", 500, 500, "deadend"], ["X", 500, 900, "exit"]], ["W-X"]);
-    expect(findRoute(sign, SIZE)?.text).toBe("Go out to the hallway. Go straight ahead. You're at the exit.");
+    expect(findRoute({ ...sign, insideRoom: true }, SIZE)?.text).toBe("Go out to the hallway. Go straight ahead. You're at the exit.");
   });
 
   // Like the sign with one exit: the stairs are below the end of a hallway to the person's right.
@@ -643,7 +648,7 @@ describe("in a room off the hallway", () => {
       [["N", 200, 700, "deadend"], ["J", 700, 700, "junction"], ["X", 760, 700, "exit"]],
       ["N-J", "J-X"],
     );
-    expect(findRoute(sign, SIZE)?.text).toBe("Go out to the hallway. Turn right. You're at the exit.");
+    expect(findRoute({ ...sign, insideRoom: true }, SIZE)?.text).toBe("Go out to the hallway. Turn right. You're at the exit.");
   });
 
   // The door of their own room is where they come out, so it may not be one they walk past.
@@ -656,5 +661,40 @@ describe("in a room off the hallway", () => {
   test("still counts when their own door is behind them", () => {
     const own = { point: [470, 560] as [number, number], label: "203", edge: null };
     expect(toC([400, 550], { doors: [...floor.doors, own] }).steps[1].doors).toEqual({ left: 0, right: 2 });
+  });
+});
+
+describe("in an open area off the hallway", () => {
+  const toC = (youAreHere: [number, number], changes: Partial<Sign> = {}) =>
+    findRoute(testSign({ youAreHere, insideRoom: false, ...changes }), SIZE, { noStairs: true })!;
+
+  // "Go out" would mean nothing to someone who is already out of every room.
+  test("says which way the hallway is, then turns from the way the person walked", () => {
+    const sign = floorOf([500, 600], [["W", 500, 500, "corner"], ["X", 900, 500, "exit"]], ["W-X"]);
+    const route = findRoute({ ...sign, insideRoom: false }, SIZE)!; // The hallway starts 200 px to the left.
+    expect(route.text).toBe("Go left to the hallway. Turn left. You're at the exit.");
+    expect(route.steps.map((step) => step.turn)).toEqual(["left", "left", "arrive"]);
+    expect(route.offHallway).toEqual({ x: 1200, y: 500 });
+  });
+
+  test("says right when the hallway is on the right", () => {
+    const sign = floorOf([500, 400], [["W", 500, 500, "corner"], ["X", 900, 500, "exit"]], ["W-X"]);
+    expect(findRoute({ ...sign, insideRoom: false }, SIZE)?.text).toBe(
+      "Go right to the hallway. Turn right. You're at the exit.",
+    );
+  });
+
+  test("says straight ahead when the hallway is up the map, and turn around when it is down", () => {
+    expect(toC([600, 550], { doors: [] }).text).toMatch(/^Go straight ahead to the hallway\. Turn left\. /);
+    expect(toC([400, 550], { doors: [] }).text).toMatch(/^Turn around and go to the hallway\. Turn right\. /);
+  });
+
+  // Nobody comes out of a door here, so every door ahead is one they walk past.
+  test("counts the doors, because none of them is their own", () => {
+    expect(toC([400, 550]).steps[1].doors).toEqual({ left: 0, right: 2 });
+  });
+
+  test("says nothing extra within 2% of the diagonal", () => {
+    expect(toC([544, 550]).text).toMatch(/^Go left\. Pass/);
   });
 });

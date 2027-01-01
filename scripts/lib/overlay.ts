@@ -32,7 +32,7 @@ export async function drawOverlay(
   const dot = ({ x, y }: { x: number; y: number }, color: string, radius: number) =>
     `<circle cx="${x}" cy="${y}" r="${radius * unit}" fill="${color}" stroke="white" stroke-width="${unit}"/>`;
 
-  const walkOf = ({ room, points }: Route) => (room ? [room, ...points] : points);
+  const walkOf = ({ offHallway, points }: Route) => (offHallway ? [offHallway, ...points] : points);
 
   const { mapCorners: corners } = sign;
   const layers = [
