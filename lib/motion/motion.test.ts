@@ -115,6 +115,21 @@ describe("settleAt", () => {
     expect(new Set(order).size).toBe(order.length);
   });
 
+  test("the light of the old exit goes out with its door. Only then the next one comes on, with its line", () => {
+    for (const [from, to, old, next, line] of [[A, blocked, exitA, exitB, lineB], [B, normal, exitB, exitA, lineA]] as const) {
+      let darkest = 1;
+      for (let ms = 0; ms < 2000; ms += 5) {
+        const { light, closed, ways } = settleAt(from, to, ms);
+        const [going, coming] = [light[old] ?? 0, light[next] ?? 0];
+        expect(Math.min(going, coming)).toBe(0);
+        if (to === blocked) expect(going).toBeCloseTo(1 - (closed[exitA] ?? 0));
+        if (coming > 0) expect(ways.some((way) => way.line === line)).toBe(true);
+        darkest = Math.min(darkest, going + coming);
+      }
+      expect(darkest).toBeLessThan(0.001);
+    }
+  });
+
   test("starts from exactly what's on the screen, and nothing jumps", () => {
     for (const [from, to] of [[A, blocked], [B, normal], [A, noWay], [atRest(noWay), normal]] as const) {
       expect(biggestStep(settleAt(from, to, 0), from)).toBe(0);

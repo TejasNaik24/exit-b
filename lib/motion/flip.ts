@@ -78,17 +78,21 @@ export function settleAt(from: Moment, to: Rest, ms: number): Moment {
     blockages.push({ blockage: to.blockage, amount: quick(part(ms, 0, BLOCK_MS)) });
   }
 
-  const each = (now: Record<string, number>, goals: (string | null)[], share: number) => {
+  const each = (now: Record<string, number>, goals: (string | null)[], share: (isGoal: boolean) => number) => {
     const ids = new Set([...Object.keys(now), ...goals.filter((id) => id !== null)]);
-    return Object.fromEntries([...ids].map((id) => [id, go(now[id] ?? 0, Number(goals.includes(id)), share)]).filter(([, value]) => value !== 0));
+    const at = (id: string) => go(now[id] ?? 0, Number(goals.includes(id)), share(goals.includes(id)));
+    return Object.fromEntries([...ids].map((id) => [id, at(id)] as const).filter(([, value]) => value !== 0));
   };
-  const lighting = soft(part(ms, pull, lit));
+  // One light goes out with its door. Only then the next one comes on, with its line. So for a moment there's none.
+  const isGoing = Object.entries(from.light).some(([id, share]) => id !== to.exit && share > 0);
+  const going = soft(part(ms, close, close + CLOSE_MS));
+  const coming = soft(part(ms, isGoing ? Math.max(run, close + CLOSE_MS) : run, lit));
   return {
     ...from,
     ways: ways.filter((way) => way.to > 0),
     blockages: blockages.filter(({ amount }) => amount > 0),
-    closed: each(from.closed, [to.closed], soft(part(ms, close, close + CLOSE_MS))),
-    unusable: each(from.unusable, to.unusable, lighting),
-    light: each(from.light, [to.exit], lighting),
+    closed: each(from.closed, [to.closed], () => going),
+    unusable: each(from.unusable, to.unusable, () => soft(part(ms, pull, lit))),
+    light: each(from.light, [to.exit], (isOn) => (isOn ? coming : going)),
   };
 }
