@@ -229,7 +229,10 @@ export function findRoute(
     if (from === START_ID && !startNode) {
       const hallway = startHallwayTo(to);
       const toward = (id: string) => minus(position.get(id)!, position.get(START_ID)!);
-      const isBlockedSide = [...blockedSides].some((side) => dot(toward(side), toward(to)) > 0);
+      // A blocked exit right here only blocks itself. Further away, it blocks that whole direction.
+      const isBlockedSide = [...blockedSides].some((side) => {
+        return side === to || (between(START_ID, side) > samePlace && dot(toward(side), toward(to)) > 0);
+      });
       return hallway !== undefined && !blocked.has(hallway) && !isBlockedSide;
     }
     const hallway = findHallway(realId(from), to);

@@ -556,3 +556,22 @@ describe("imperfect readings", () => {
     expect(findRoute(sign, SIZE)?.steps[0].doors).toEqual({ left: 0, right: 1 });
   });
 });
+
+describe("an exit read right where the person stands, in the middle of another hallway", () => {
+  const exit = (point: [number, number]) =>
+    extraNode({ id: "X", point, kind: "exit", label: null, needsStairs: null }, "J2");
+
+  test("can be blocked", () => {
+    const sign = testSign({ ...exit([500, 550]), youAreHere: [500, 550] });
+    expect(findRoute(sign, SIZE, { ignorePrinted: true })?.nodeIds).toEqual([START_ID, "X"]);
+    const route = findRoute(sign, SIZE, { ignorePrinted: true, blockedEdges: [[START_ID, "X"]] });
+    expect(route?.nodeIds).toEqual([START_ID, "J1", "C"]);
+  });
+
+  // X is 20 px to the left, which is as good as here. J1 is to the left too, and is still open.
+  test("doesn't block the hallway past it", () => {
+    const sign = testSign({ ...exit([500, 540]), youAreHere: [500, 550] });
+    const route = findRoute(sign, SIZE, { ignorePrinted: true, blockedEdges: [[START_ID, "X"]] });
+    expect(route?.nodeIds).toEqual([START_ID, "J1", "C"]);
+  });
+});
