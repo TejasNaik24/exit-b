@@ -54,7 +54,7 @@ export function useOpenPhoto(): (photo: Blob) => void {
   return async (photo) => {
     if (!isInApp) {
       if (!isAsking(session.state())) session.close(); // Or the last floor would show up again until the photo is ready.
-      router.push("/map");
+      router.push(addressOf(session.state())); // A live reading of a sample goes on, and its address belongs to it.
     }
     const isOpen = await session.openPhoto(photo);
     if (isOpen && location.pathname === "/map" && location.search) router.push("/map"); // The sample is gone, so its name goes, too.

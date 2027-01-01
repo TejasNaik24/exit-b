@@ -76,9 +76,9 @@ export function noWayOut({ isBlocked, noStairs }: { isBlocked: boolean; noStairs
 }
 
 /** On a map without a you-are-here mark. */
-export const whereAreYou = (isTouch: boolean): Message => ({
+export const whereAreYou = (isTouch: boolean, isFlat = false): Message => ({
   title: "Where are you?",
-  text: `This map has no mark for it. ${isTouch ? "Tap where you are on the floor." : "Click where you are on the floor, or use the arrow keys and Enter."}`,
+  text: `This map has no mark for it. ${isFlat ? "Go back to the floor to show where you are." : isTouch ? "Tap where you are on the floor." : "Click where you are on the floor, or use the arrow keys and Enter."}`,
   help: [],
 });
 

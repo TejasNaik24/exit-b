@@ -19,7 +19,7 @@ export function TakePhoto({ className = "", children }: { className?: string; ch
     <>
       <PhotoInput onPhoto={openPhoto} isCamera className={`${className} not-pointer-coarse:hidden`}>{children}</PhotoInput>
       <button className={`${className} pointer-coarse:hidden`} onClick={() => show(true)}>{children}</button>
-      <Dialog isOpen={isOpen} onClose={() => show(false)} label="Open a map" className="m-auto w-full max-w-2xl border backdrop:bg-black/40">
+      <Dialog isOpen={isOpen} onClose={() => show(false)} onGone={() => setIsOpen(false)} label="Open a map" className="m-auto w-full max-w-2xl border backdrop:bg-black/40">
         <div className="grid gap-5 p-6">
           <div className="flex items-center justify-between">
             <h1 className="text-3xl">Open a map</h1>

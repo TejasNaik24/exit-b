@@ -2,8 +2,11 @@
 
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-/** Lies over everything. Escape and a click next to it close it. So its content needs to fill it: no padding on the dialog. */
-export function Dialog({ isOpen, onClose, label, className, children }: { isOpen: boolean; onClose(): void; label: string; className?: string; children: ReactNode }) {
+/**
+ * Lies over everything. Escape and a click next to it close it. So its content needs to fill it: no padding on the dialog.
+ * `onClose` comes when someone closes it, `onGone` when it's closed for any reason. That can be a moment later, on another page.
+ */
+export function Dialog({ isOpen, onClose, onGone, label, className, children }: { isOpen: boolean; onClose(): void; onGone(): void; label: string; className?: string; children: ReactNode }) {
   const frame = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = frame.current!;
@@ -15,7 +18,8 @@ export function Dialog({ isOpen, onClose, label, className, children }: { isOpen
   return (
     <dialog
       ref={frame} aria-label={label} className={className}
-      onClose={({ currentTarget }) => { if (!currentTarget.open) onClose(); }}
+      onCancel={({ target, currentTarget }) => { if (target === currentTarget) onClose(); }}
+      onClose={({ currentTarget }) => { if (!currentTarget.open) onGone(); }}
       onClick={({ target, currentTarget }) => { if (target === currentTarget) onClose(); }}
     >
       {isOpen && children}

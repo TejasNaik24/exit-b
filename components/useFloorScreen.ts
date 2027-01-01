@@ -39,9 +39,9 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
     const by = line && route && !isChanging ? stepKey(event) : 0;
     if (by === 0) return;
     event.preventDefault();
-    const step = walkTo(steps.picked, by, route!.steps.length);
     // Someone who is on a step already goes along to the next one. Then that one gets read out anyway.
     const list = (event.target as Element).closest?.("[data-step]")?.closest("ol");
+    const step = walkTo((list ? steps.pointed : null) ?? steps.picked, by, route!.steps.length);
     setSteps({ picked: step, pointed: null, heard: list ? null : step });
     list?.querySelector<HTMLElement>(`[data-step="${step ?? 0}"]`)?.focus();
   });

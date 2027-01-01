@@ -151,8 +151,8 @@ function FloorPanel({ map: { sample, by, floor }, screen, newMap, reset }: { map
       {screen.isLost ? (
         <>
           <p className="text-2xl">{whereAreYou(false).title}</p>
-          <p className="pointer-coarse:hidden">{whereAreYou(false).text}</p>
-          <p className="not-pointer-coarse:hidden">{whereAreYou(true).text}</p>
+          <p className="pointer-coarse:hidden">{whereAreYou(false, screen.isFlat).text}</p>
+          <p className="not-pointer-coarse:hidden">{whereAreYou(true, screen.isFlat).text}</p>
         </>
       ) : directions ? (
         <ol className="grid gap-1 text-lg">

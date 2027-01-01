@@ -13,7 +13,7 @@ const messages = [
   ...CODES.map((code) => readingProblem({ code })),
   ...PROBLEMS.map(photoProblem),
   ...FLAGS.flatMap((isBlocked) => FLAGS.map((noStairs) => noWayOut({ isBlocked, noStairs }))),
-  ...FLAGS.map(whereAreYou),
+  ...FLAGS.flatMap((isTouch) => FLAGS.map((isFlat) => whereAreYou(isTouch, isFlat))),
 ];
 
 describe("every message", () => {
