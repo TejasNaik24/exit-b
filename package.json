@@ -4,12 +4,14 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:fake": "tsx scripts/dev-fake.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
     "models": "tsx scripts/list-models.ts",
+    "record-live": "tsx scripts/record-live.ts",
     "signs": "tsx scripts/test-signs.ts",
     "get-signs": "tsx scripts/get-signs.ts",
     "samples": "tsx scripts/build-samples.ts"

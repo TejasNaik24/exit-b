@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { ALL, reading } from "../sign/fixtures/readings";
+import type { Sign } from "../sign/schema";
+import { SIGN_KEYS, SIGN_LISTS, type Piece, type ReadEvent } from "./events";
+import { replay } from "./replay";
+import { ASSUMED_RHYTHM } from "./rhythm";
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+const sign = reading("second/01").sign;
+const isPiece = (event: ReadEvent): event is Piece => event.type === "value" || event.type === "item";
+
+/** What has to be drawn, in the order Gemini writes it. */
+const piecesOf = (from: Sign): Piece[] =>
+  SIGN_KEYS.flatMap((key): Piece[] =>
+    (SIGN_LISTS as readonly string[]).includes(key)
+      ? (from[key] as unknown[]).map((value, index) => ({ type: "item", list: key, index, value }))
+      : [{ type: "value", key, value: from[key] }],
+  );
+
+/** Plays to the end and notes when each event came, in seconds. */
+async function play(...[from, seconds, options]: Parameters<typeof replay>) {
+  const began = performance.now();
+  const heard: { at: number; event: ReadEvent }[] = [];
+  const done = (async () => {
+    for await (const event of replay(from, seconds, options)) heard.push({ at: (performance.now() - began) / 1000, event });
+  })();
+  await vi.runAllTimersAsync();
+  await done;
+  return heard;
+}
+
+describe("replay", () => {
+  test("gives every part of every sign, in Gemini's order, between start and done", async () => {
+    for (const { sign: each } of ALL) {
+      const events = (await play(each, 50)).map(({ event }) => event);
+      expect(events[0]).toEqual({ type: "start" });
+      expect(events.filter(isPiece)).toEqual(piecesOf(each));
+      expect(events.at(-1)).toEqual({ type: "done", sign: each });
+      expect(events.filter(({ type }) => type === "done" || type === "error")).toHaveLength(1);
+    }
+  });
+
+  test.each([5, 50, 120])("takes exactly %i seconds, with the thinking first", async (seconds) => {
+    const heard = await play(sign, seconds);
+    expect(heard[0].at).toBe(0);
+    expect(heard.at(-1)!.at).toBeCloseTo(seconds, 1);
+    const first = heard.find(({ event }) => isPiece(event))!;
+    expect(first.at / seconds).toBeGreaterThan(0.77);
+    expect(first.at / seconds).toBeLessThan(0.82);
+    const thoughts = heard.filter(({ event }) => event.type === "thinking");
+    expect(thoughts.map(({ at }) => at / seconds)).toEqual(ASSUMED_RHYTHM.thoughts.map(({ at }) => expect.closeTo(at, 2)));
+    // The parts come one after another, not in one lump.
+    const times = new Set(heard.filter(({ event }) => isPiece(event)).map(({ at }) => at));
+    expect(times.size).toBeGreaterThan(20);
+  });
+
+  test("shows no heading, unless it's given one for this sign", async () => {
+    const rhythm = { ...ASSUMED_RHYTHM, thoughts: [{ at: 0.1, heading: "From another sign" }, { at: 0.2, heading: null }, { at: 0.3, heading: null }] };
+    const thinking = async (headings?: string[]) =>
+      (await play(sign, 5, { rhythm, headings })).filter(({ event }) => event.type === "thinking").map(({ event }) => event);
+    expect(await thinking()).toEqual(Array(3).fill({ type: "thinking", heading: null }));
+    expect(await thinking(["x".repeat(59), "x".repeat(60)])).toEqual([
+      { type: "thinking", heading: "x".repeat(59) },
+      { type: "thinking", heading: null },
+      { type: "thinking", heading: null },
+    ]);
+  });
+
+  test("without thinking, the parts start right away and are spread evenly", async () => {
+    const heard = await play(sign, 10, { thinking: false });
+    const pieces = heard.filter(({ event }) => isPiece(event));
+    expect(heard).toHaveLength(pieces.length + 2);
+    expect(pieces.map(({ event }) => event)).toEqual(piecesOf(sign));
+    pieces.forEach(({ at }, i) => expect(at).toBeCloseTo((10 * i) / pieces.length, 1));
+    expect(heard.at(-1)!.at).toBeCloseTo(10, 1);
+  });
+
+  test("as a burst, nothing comes until the end, then everything", async () => {
+    const heard = await play(sign, 50, { burst: true });
+    expect(heard[0]).toEqual({ at: 0, event: { type: "start" } });
+    expect(heard.slice(1).every(({ at }) => at === 50)).toBe(true);
+    expect(heard.map(({ event }) => event).filter(isPiece)).toEqual(piecesOf(sign));
+    expect(heard.at(-1)!.event.type).toBe("done");
+  });
+
+  test("a photo that isn't a map ends with that error, as in a live reading", async () => {
+    const heard = await play({ ...sign, isEvacuationMap: false }, 5);
+    expect(heard.at(-1)!.event).toEqual({ type: "error", code: "not_a_map" });
+  });
+
+  test("an abort ends it at once, without a last event", async () => {
+    const stop = new AbortController();
+    const removed = vi.spyOn(stop.signal, "removeEventListener");
+    const added = vi.spyOn(stop.signal, "addEventListener");
+    const types: string[] = [];
+    let over = false;
+    const done = (async () => {
+      for await (const event of replay(sign, 50, { signal: stop.signal })) types.push(event.type);
+      over = true;
+    })();
+    await vi.advanceTimersByTimeAsync(20_000);
+    const count = types.length;
+    expect(count).toBeGreaterThan(1);
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(over).toBe(true);
+    await done;
+    expect(types).toHaveLength(count);
+    expect(types).not.toContain("done");
+    expect(types).not.toContain("error");
+    expect(vi.getTimerCount()).toBe(0);
+    expect(removed).toHaveBeenCalledTimes(added.mock.calls.length);
+  });
+
+  test("an abort from before the start gives nothing", async () => {
+    expect(await play(sign, 50, { signal: AbortSignal.abort() })).toEqual([]);
+  });
+
+  test("catches up when the page was asleep", async () => {
+    const events = replay(sign, 10);
+    await events.next();
+    const next = events.next(); // waits for the first thought
+    vi.advanceTimersByTime(30_000);
+    const types = [(await next).value.type];
+    for await (const { type } of events) types.push(type); // No timer is left to run, so a wait would hang here.
+    expect(types[0]).toBe("thinking");
+    expect(types.at(-1)).toBe("done");
+  });
+});

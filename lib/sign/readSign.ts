@@ -107,7 +107,7 @@ type ApiErrorLike = {
 const bodyOf = ({ error }: ApiErrorLike): ApiErrorBody => error?.error ?? error ?? {};
 
 /** The docs give daily limits their own code, but real ones only differ from a short pause in their wording. */
-function isDailyLimit(error: ApiErrorLike): boolean {
+export function isDailyLimit(error: ApiErrorLike): boolean {
   const { code, message } = bodyOf(error);
   return error.status === 429 && (code === "quota_exceeded" || /per day/i.test(String(message)));
 }
