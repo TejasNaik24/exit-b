@@ -41,6 +41,26 @@ describe("findBars", () => {
     expect(bars.map(({ x }) => Math.round(x / 10) * 10).sort()).toEqual([150, 270]);
   });
 
+  test("finds a short wall between two doors, where a wall between two rooms ends", () => {
+    // Like the hotel's hallway between rooms 324 and 326.
+    const spans = (boxes: Box[]) =>
+      findBars(paperWith(boxes), false, [])
+        .filter((bar) => isLevel(bar) && Math.abs(bar.y - 203) < 2)
+        .map((bar) => [endsOf(bar).a.x, endsOf(bar).b.x].sort((p, q) => p - q))
+        .sort((p, q) => p[0] - q[0]);
+    const [before, short, after, rooms]: Box[] = [[100, 200, 200, 206], [221, 200, 239, 206], [260, 200, 360, 206], [227, 100, 233, 203]];
+    const found = spans([before, short, after, rooms]);
+    expect(found).toHaveLength(3);
+    for (const [i, [from, to]] of [[100, 200], [221, 239], [260, 360]].entries()) {
+      expect(Math.abs(found[i][0] - from)).toBeLessThan(2.5);
+      expect(Math.abs(found[i][1] - to)).toBeLessThan(2.5);
+    }
+    // On its own it can be a letter or a symbol.
+    expect(spans([before, short, after])).toHaveLength(2);
+    expect(spans([before, short, rooms])).toHaveLength(1);
+    expect(spans([before, [221, 210, 239, 216], after, rooms])).toHaveLength(2);
+  });
+
   test("keeps walls straight that start at the same wall, one a bit lower than the other", () => {
     // Like the hotel's hallway: a wall comes from the left, another one goes on to the right, 10 pixels lower.
     const bars = findBars(paperWith([[200, 50, 210, 350], [140, 200, 205, 206], [205, 210, 255, 217]]), false, []);

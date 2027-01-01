@@ -74,7 +74,7 @@ function angleBetween(p: XYZ, q: XYZ): number {
   return Math.acos(Math.min(1, cos)) / DEGREES;
 }
 
-const isBlock = ({ length, thickness }: Bar) => length < BLOCK_SHAPE * thickness && thickness > BLOCK_THICKNESS;
+const isBlock = ({ length, thickness, isBetweenDoors }: Bar) => !isBetweenDoors && length < BLOCK_SHAPE * thickness && thickness > BLOCK_THICKNESS;
 
 function dropHatching(bars: Bar[], hallways: Hallway[]): Bar[] {
   const [least, most] = HATCH_GAP;

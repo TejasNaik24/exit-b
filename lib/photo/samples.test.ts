@@ -8,7 +8,7 @@ import { level } from "./level";
 import { isInside } from "./outline";
 import { readPhoto } from "./read";
 import { drawSheet, hallwaysOn } from "./sheet";
-import { firstScore, hasResults, sample, type Photo } from "./testing";
+import { firstScore, hasResults, nearest, sample, type Photo } from "./testing";
 import { findLines } from "./trace";
 
 // The same as in read.test.ts, but with photos of real signs.
@@ -78,6 +78,13 @@ describe("the three samples", () => {
   ] as const)("the hotel's outline and %s", (_, [y, x], isInTheBuilding) => {
     const { outline, straight } = pictures.hotel;
     expect(isInside(outline!, move(straight.toFloor, toPixels([y, x], hotel.photo)))).toBe(isInTheBuilding);
+  });
+
+  // Each is a short piece between two doors. In pixels of the photo.
+  test.each([["324 and 326", 1200, 358], ["332 and 334", 1178, 700]])("the hotel's hallway wall between rooms %s", (_, x, y) => {
+    const { walls, straight } = pictures.hotel;
+    const upright = walls!.filter(({ a, b }) => Math.abs(a.x - b.x) < Math.abs(a.y - b.y));
+    expect(nearest(upright, move(straight.toFloor, { x, y }))).toBeLessThan(0.6);
   });
 
   test("gives no walls when the reading belongs to another sign", () => {

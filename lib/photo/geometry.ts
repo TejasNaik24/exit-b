@@ -15,7 +15,12 @@ export type Bar = {
   ink: XYZ;
   /** A side of the box around a symbol. It isn't a wall, but it holds the walls around it together. */
   isBox?: boolean;
+  /** A short wall between two doors. It looks like an icon, but it isn't one. */
+  isBetweenDoors?: boolean;
 };
+
+/** Where a bar is. */
+type Place = Pick<Bar, "x" | "y" | "length" | "angle">;
 
 /** A hallway of the reading. */
 export type Hallway = {
@@ -36,28 +41,28 @@ export function degreesApart(one: number, other: number): number {
 }
 
 /** The place on a bar this far from its middle. */
-export const pointOn = ({ x, y, angle }: Bar, along: number): XY => ({
+export const pointOn = ({ x, y, angle }: Place, along: number): XY => ({
   x: x + along * Math.cos(angle),
   y: y + along * Math.sin(angle),
 });
 
 /** The part of a bar between two places, counted from its middle. */
-export const partOf = (bar: Bar, from: number, to: number): Bar => ({
+export const partOf = <T extends Place>(bar: T, from: number, to: number): T => ({
   ...bar,
   ...pointOn(bar, (from + to) / 2),
   length: to - from,
 });
 
-export const endsOf = (bar: Bar): { a: XY; b: XY } => ({ a: pointOn(bar, -bar.length / 2), b: pointOn(bar, bar.length / 2) });
+export const endsOf = (bar: Place): { a: XY; b: XY } => ({ a: pointOn(bar, -bar.length / 2), b: pointOn(bar, bar.length / 2) });
 
 /** A place as seen from a bar: how far along it, and how far to its side. Counted from the bar's middle. */
-export function seenFrom({ x, y, angle }: Bar, p: XY): { along: number; beside: number } {
+export function seenFrom({ x, y, angle }: Place, p: XY): { along: number; beside: number } {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   return { along: (p.x - x) * cos + (p.y - y) * sin, beside: (p.y - y) * cos - (p.x - x) * sin };
 }
 
 /** Where a second bar lies along the first, if it runs the same way, and how much of it runs beside the first. */
-export function compare(bar: Bar, other: Bar) {
+export function compare(bar: Place, other: Place) {
   const { along, beside } = seenFrom(bar, other);
   const [from, to] = [along - other.length / 2, along + other.length / 2];
   const overlap = Math.min(bar.length / 2, to) - Math.max(-bar.length / 2, from);

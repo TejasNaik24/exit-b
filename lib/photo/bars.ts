@@ -1,5 +1,5 @@
 import type { XY, XYZ } from "../floor/types";
-import { DEGREES, partOf, seenFrom, type Bar, type Hallway } from "./geometry";
+import { compare, DEGREES, degreesApart, distanceToLine, endsOf, partOf, seenFrom, type Bar, type Hallway } from "./geometry";
 import { paperTiles, spreadTiles } from "./paper";
 import { brightest, connect, darkest, percentile, soften, type Layer, type Pixels } from "./pixels";
 
@@ -15,6 +15,13 @@ const SOLID = 0.9; // Share of a run that has to be dark.
 const SMALLEST_GROUP = 12; // Pixels that touch each other.
 const THINNEST = 0.6;
 const HALF_OF_A_BAR = 1.75; // Times the usual distance of its pixels from its middle line.
+
+// A short wall between two doors. On its own it could be a letter or a symbol, so it has to stand in line between two
+// longer walls, and the wall between two rooms has to end there.
+const SHORTEST_BETWEEN = 10;
+const NARROWEST_DOOR = 8;
+const TWO_DOORS = 80; // The longest way from one longer wall to the other.
+const SAME_LINE = 3;
 
 // How dark a line has to be: a share of the clearest lines on this sign, but darker than the grain of the photo,
 // and never darker than a faint wall on a sign with strong ones.
@@ -45,8 +52,9 @@ export function findBars(picture: Pixels, isLightOnDark: boolean, hallways: Hall
       groupPixels(runs[p][a], isMine, picture).flatMap((group) => fitBars(group, picture.width, angle)),
     );
   });
-  const long = bars.filter(({ length }) => length >= SHORTEST_BAR).map((bar) => ({ ...bar, ink: inkOf(bar, channels, picture) }));
-  return markBoxes(long, isColored, picture);
+  const long = bars.filter(({ length }) => length >= SHORTEST_BAR);
+  const all = [...long, ...findBetweenDoors(long, dark, limit)].map((bar) => ({ ...bar, ink: inkOf(bar, channels, picture) }));
+  return markBoxes(all, isColored, picture);
 }
 
 /** Red, green and blue, each as a share of the paper around it. */
@@ -316,6 +324,39 @@ function unbroken(spots: Spot[]): { from: number; to: number; count: number }[] 
     } else stretches.push({ from: along, to: along, count: 1 });
   }
   return stretches;
+}
+
+/** The short walls that stand alone between two doors. */
+function findBetweenDoors(bars: PlainBar[], { width, height, values }: Layer, limit: number): PlainBar[] {
+  const isDark = ({ x, y }: XY) => x >= 0 && y >= 0 && x < width && y < height && values[Math.floor(y) * width + Math.floor(x)] >= limit;
+  return bars.flatMap((bar) => {
+    const inLine = bars.filter((other) => other !== bar && compare(bar, other).beside <= SAME_LINE && compare(bar, other).degrees <= SAME_LINE);
+    const next = inLine.sort((p, q) => compare(bar, p).from - compare(bar, q).from).find((other) => compare(bar, other).from > bar.length / 2);
+    if (!next || compare(bar, next).from - bar.length / 2 > TWO_DOORS) return [];
+
+    // From the end of this wall to the start of the next one.
+    const start = endsOf(bar).b;
+    const end = [endsOf(next).a, endsOf(next).b].sort((p, q) => Math.hypot(p.x - start.x, p.y - start.y) - Math.hypot(q.x - start.x, q.y - start.y))[0];
+    const [length, angle] = [Math.hypot(end.x - start.x, end.y - start.y), Math.atan2(end.y - start.y, end.x - start.x)];
+    const thickness = Math.min(bar.thickness, next.thickness);
+    const gap = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, length, thickness, angle };
+    const isSolid = (along: number) =>
+      [-0.25, 0, 0.25].every((share) => {
+        const side = share * thickness;
+        return isDark({ x: start.x + along * Math.cos(angle) - side * Math.sin(angle), y: start.y + along * Math.sin(angle) + side * Math.cos(angle) });
+      });
+    const spots = Array.from({ length: Math.ceil(length) }, (_, i) => i).filter(isSolid).map((along) => ({ along, beside: 0 }));
+    return unbroken(spots).flatMap(({ from, to }) => {
+      if (to - from < SHORTEST_BETWEEN || from < NARROWEST_DOOR || length - to < NARROWEST_DOOR) return [];
+      const piece = partOf(gap, from - length / 2, to - length / 2);
+      const { a, b } = endsOf(piece);
+      const isReached = bars.some(
+        (other) =>
+          degreesApart(other.angle, angle) > 45 && [endsOf(other).a, endsOf(other).b].some((corner) => distanceToLine(corner, a, b) <= thickness),
+      );
+      return isReached ? [{ ...piece, isBetweenDoors: true }] : [];
+    });
+  });
 }
 
 type Box = { middle: XY; half: number; sides: Bar[] };
