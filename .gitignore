@@ -48,3 +48,23 @@ AGENTS.md
 notes/
 test-signs/
 results/
+
+# private pages, and files that design tools make for themselves
+/app/lab/
+/app/check/
+/PRODUCT.md
+/DESIGN.md
+.impeccable/
+.21st/
+.taste-skill/
+.taste-pro/
+/unslop/
+/unslop-story/
+unslop-story.mp4
+.story-frames/
+/runs/
+/plans/
+/animation-plans/
+/design-system/
+.figma/
+auth.json
