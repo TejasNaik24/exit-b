@@ -32,6 +32,8 @@ export async function drawOverlay(
   const dot = ({ x, y }: { x: number; y: number }, color: string, radius: number) =>
     `<circle cx="${x}" cy="${y}" r="${radius * unit}" fill="${color}" stroke="white" stroke-width="${unit}"/>`;
 
+  const walkOf = ({ room, points }: Route) => (room ? [room, ...points] : points);
+
   const { mapCorners: corners } = sign;
   const layers = [
     corners
@@ -43,8 +45,8 @@ export async function drawOverlay(
     ...sign.edges.map(({ from, to }) => line([nodes.get(from)!, nodes.get(to)!], COLORS.hallway, 3)),
     // Each one is narrower than the one below it, so they all show where they overlap.
     ...sign.printedRoutes.map(({ nodeIds }) => line(nodeIds.map((id) => nodes.get(id)!), COLORS.printed, 11)),
-    backup ? line(backup.points, COLORS.backup, 7.5) : "",
-    green ? line(green.points, COLORS.computed, 4) : "",
+    backup ? line(walkOf(backup), COLORS.backup, 7.5) : "",
+    green ? line(walkOf(green), COLORS.computed, 4) : "",
     ...sign.doors.map((door) => dot(at(door.point), COLORS.door, 4)),
     ...sign.nodes.map((node) => {
       const { x, y } = nodes.get(node.id)!;

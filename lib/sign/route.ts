@@ -17,8 +17,11 @@ export type RouteOptions = {
 type Sides = { left: number; right: number };
 
 export type Step = {
-  /** keep-left and keep-right are for forks, where more than one way is roughly straight ahead. */
-  turn: "straight" | "left" | "right" | "around" | "keep-left" | "keep-right" | "arrive";
+  /**
+   * out is from a room to the hallway. keep-left and keep-right are for forks, where more than one
+   * way is roughly straight ahead.
+   */
+  turn: "out" | "straight" | "left" | "right" | "around" | "keep-left" | "keep-right" | "arrive";
   /** null when the doors on this stretch can't be counted reliably. */
   doors: Sides | null;
   /** Side hallways walked past. */
@@ -36,6 +39,8 @@ export type Route = {
   nodeIds: string[];
   /** Pixels in the photo, one for each of `nodeIds`. */
   points: { x: number; y: number }[];
+  /** Where the person is, in pixels, if they first have to go out to the hallway. `points` begins in the hallway. */
+  room: { x: number; y: number } | null;
   destination: { id: string; kind: NodeKind; label: string | null };
   steps: Step[];
   text: string;
@@ -53,10 +58,14 @@ const SAME_PLACE = 0.015; // Points closer than this are the same place, given h
 const CENTRE_LINE = 0.005; // A door closer than this to the middle of the hallway has no clear side.
 const SHORT_BRANCH = 0.05; // A branch to an exit shorter than this looks like a door, not a hallway.
 const FAR_DOOR = 0.05; // A door further than this from its hallway was probably misread.
+const IN_ROOM = 0.02; // Further than this from every hallway, the person is in a room.
 const FAR_PERSON = 0.15; // Further than this from every hallway, the person's own hallway is missing.
 
 // Exits, stairs, elevators and refuges are places a hallway leads to, not places in the hallway.
 const IN_HALLWAY: ReadonlySet<NodeKind> = new Set(["junction", "corner", "deadend"]);
+
+// A drawn route may be this many times as long as the shortest way out. Some signs draw one past two exits to a third.
+const LONGEST_PRINTED = 1.5;
 
 const STRAIGHT_DEGREES = 30;
 const AROUND_DEGREES = 150;
@@ -170,8 +179,10 @@ export function findRoute(
 
   // Where the person stands: at a node, or part of the way along a hallway. Junctions come first,
   // because the way to an exit starts there. At any node they can leave by every hallway it has.
-  const nearest = measure(toPixels(sign.youAreHere))[0];
+  const person = toPixels(sign.youAreHere);
+  const nearest = measure(person)[0];
   if (nearest.distance > FAR_PERSON * diagonal) return null;
+  const room = nearest.distance > IN_ROOM * diagonal ? person : null;
   const startNode =
     [nearest.hallway.a, nearest.hallway.b]
       .map((id) => ({ id, away: distance(nearest.point, position.get(id)!) }))
@@ -305,26 +316,23 @@ export function findRoute(
     return exitAt > 0 ? path.slice(0, exitAt + 1) : path;
   }
 
-  let found: { path: string[]; printed: Sign["printedRoutes"][number] | null } | null = null;
-  if (!ignorePrinted) {
-    for (const printed of sign.printedRoutes) {
-      const ids = printed.nodeIds.flatMap((id, i) => {
-        return i === 0 ? [id] : (partsOf(printed.nodeIds[i - 1], id)?.slice(1) ?? [id]);
-      });
-      const path = followPrinted(ids);
-      if (path) {
-        found = { path, printed };
-        break;
-      }
+  const shortest = walkToNearest(isWayOut);
+  if (!shortest) return null;
+  const lengthOf = (ids: string[]) => ids.slice(1).reduce((sum, id, i) => sum + between(ids[i], id), 0);
+
+  let path = shortest;
+  let printed: Sign["printedRoutes"][number] | null = null;
+  for (const drawn of ignorePrinted ? [] : sign.printedRoutes) {
+    const ids = drawn.nodeIds.flatMap((id, i) => {
+      return i === 0 ? [id] : (partsOf(drawn.nodeIds[i - 1], id)?.slice(1) ?? [id]);
+    });
+    const followed = followPrinted(ids);
+    if (followed && lengthOf(followed) <= LONGEST_PRINTED * lengthOf(shortest)) {
+      path = followed;
+      printed = drawn;
+      break;
     }
   }
-  if (!found) {
-    const path = walkToNearest(isWayOut);
-    if (!path) return null;
-    found = { path, printed: null };
-  }
-
-  const { path, printed } = found;
   const end = nodes.get(realId(path[path.length - 1]))!;
 
   // Two IDs in the same place are one stop, so a junction read twice doesn't add a turn.
@@ -366,7 +374,8 @@ export function findRoute(
 
   const steps: Step[] = [];
   const walks: { legs: Leg[]; insideStops: Hallway[] }[] = []; // One for each step.
-  let heading: XY = { x: 0, y: -1 }; // Facing the sign, so the top of the map is straight ahead.
+  // Facing the sign, the top of the map is straight ahead. Coming out of a room, it's the way they walked.
+  let heading: XY = room ? minus(placeOf(START_ID), room) : { x: 0, y: -1 };
   const isAlreadyThere = stops.length === 2 && between(START_ID, end.id) <= samePlace;
   for (let i = 1; i < stops.length && !isAlreadyThere; i++) {
     const from = stops[i - 1][stops[i - 1].length - 1];
@@ -413,6 +422,13 @@ export function findRoute(
     return { at, hallways: (named ? [named] : inReach).map((option) => option.hallway), isFar };
   });
 
+  // The door of the person's own room is most likely the closest one on their side of the hallway.
+  const ownDoor =
+    room &&
+    doors
+      .filter(({ at }) => dot(minus(at, position.get(START_ID)!), minus(room, position.get(START_ID)!)) > 0)
+      .sort((p, q) => distance(p.at, room) - distance(q.at, room))[0];
+
   type Passed = "left" | "right" | "no" | "unclear";
   function passDoor({ at, isFar }: PlacedDoor, { from, to }: Leg): Passed {
     if (isFar) return "unclear";
@@ -439,24 +455,29 @@ export function findRoute(
       );
       const [answer] = answers;
       if (answers.size > 1 || answer === "unclear") return null;
-      if (answer !== "no") count[answer]++;
+      if (answer === "no") continue;
+      if (door === ownDoor) return null; // They may come out there, and not walk past it.
+      count[answer]++;
     }
     return count;
   }
 
   steps.forEach((step, i) => {
     step.doors = countDoors(walks[i]);
-    step.text = [turnText(step.turn, i === 0), passText(step)].filter(Boolean).join(" ");
+    step.text = [turnText(step.turn, i === 0 && !room), passText(step)].filter(Boolean).join(" ");
   });
-  steps.push({
-    turn: "arrive", doors: null, hallways: { left: 0, right: 0 }, exits: { left: 0, right: 0 }, text: arriveText(end),
-  });
+  const plainStep = (turn: Step["turn"], text: string): Step => {
+    return { turn, doors: null, hallways: { left: 0, right: 0 }, exits: { left: 0, right: 0 }, text };
+  };
+  if (room) steps.unshift(plainStep("out", "Go out to the hallway."));
+  steps.push(plainStep("arrive", arriveText(end)));
 
   return {
     source: printed ? "printed" : "computed",
     label: printed?.label ?? null,
     nodeIds: path,
     points: path.map((id) => position.get(id)!),
+    room,
     destination: { id: end.id, kind: end.kind, label: end.label },
     steps,
     text: steps.map((step) => step.text).join(" "),

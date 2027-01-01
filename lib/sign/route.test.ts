@@ -6,6 +6,7 @@ import { SIZE, testSign } from "./testFloor";
 const floor = testSign();
 const AT_J1 = { youAreHere: [510, 405] as [number, number] };
 const NO_PRINTED = { printedRoutes: [] };
+const ONLY_B: [string, string][] = [["J1", "A"], ["J1", "C"]];
 
 const extraNode = (node: Sign["nodes"][number], to: string) => ({
   nodes: [...floor.nodes, node],
@@ -156,7 +157,7 @@ describe("printed routes", () => {
       ...AT_J1,
       printedRoutes: [{ label: "primary", nodeIds: ["F", "J1", "J2", "B"] }],
     });
-    expect(findRoute(sign, SIZE)?.nodeIds).toEqual([START_ID, "J2", "B"]);
+    expect(findRoute(sign, SIZE, { blockedEdges: ONLY_B })?.nodeIds).toEqual([START_ID, "J2", "B"]);
   });
 
   test("walks to a printed route that starts further away", () => {
@@ -164,9 +165,35 @@ describe("printed routes", () => {
       youAreHere: [700, 410],
       printedRoutes: [{ label: "primary", nodeIds: ["J2", "B"] }],
     });
-    const route = findRoute(sign, SIZE);
+    const route = findRoute(sign, SIZE, { blockedEdges: ONLY_B });
     expect(route?.source).toBe("printed");
     expect(route?.nodeIds).toEqual([START_ID, "J1", "J2", "B"]);
+  });
+
+  describe("longer than they need to be", () => {
+    // From J1, C is 400 px away, A is 600 px and B is 1100 px.
+    const drawnTo = (...exits: string[]) =>
+      testSign({
+        ...AT_J1,
+        printedRoutes: exits.map((id) => ({ label: null, nodeIds: id === "B" ? ["J1", "J2", "B"] : ["J1", id] })),
+      });
+
+    test("are followed up to 1.5 times the shortest way out", () => {
+      expect(findRoute(drawnTo("A"), SIZE)).toMatchObject({ source: "printed", destination: { id: "A" } });
+    });
+
+    test("are passed over for the shortest way out beyond that", () => {
+      expect(findRoute(drawnTo("B"), SIZE)).toMatchObject({ source: "computed", label: null, destination: { id: "C" } });
+    });
+
+    test("don't stop the next printed route from being followed", () => {
+      expect(findRoute(drawnTo("B", "A"), SIZE)).toMatchObject({ source: "printed", destination: { id: "A" } });
+    });
+
+    test("are followed after all when the shorter ways are closed", () => {
+      const route = findRoute(drawnTo("B"), SIZE, { blockedEdges: ONLY_B });
+      expect(route).toMatchObject({ source: "printed", destination: { id: "B" } });
+    });
   });
 });
 
@@ -331,11 +358,7 @@ describe("standing beside an exit", () => {
   });
 
   test("is never sent to it once it's blocked", () => {
-    // The sign's own second route, to B, comes before the closer ramp at C.
-    expect(findRoute(besideA, SIZE, { blockedEdges: [[START_ID, "A"]] })?.destination.id).toBe("B");
-    expect(
-      findRoute(besideA, SIZE, { blockedEdges: [[START_ID, "A"]], ignorePrinted: true })?.destination.id,
-    ).toBe("C");
+    expect(findRoute(besideA, SIZE, { blockedEdges: [[START_ID, "A"]] })?.destination.id).toBe("C");
     expect(findRoute(besideA, SIZE, { blockedEdges: [["J1", "A"]] })).toBeNull();
   });
 
@@ -573,5 +596,65 @@ describe("an exit read right where the person stands, in the middle of another h
     const sign = testSign({ ...exit([500, 540]), youAreHere: [500, 550] });
     const route = findRoute(sign, SIZE, { ignorePrinted: true, blockedEdges: [[START_ID, "X"]] });
     expect(route?.nodeIds).toEqual([START_ID, "J1", "C"]);
+  });
+});
+
+describe("in a room off the hallway", () => {
+  const toC = (youAreHere: [number, number], changes: Partial<Sign> = {}) =>
+    findRoute(testSign({ youAreHere, ...changes }), SIZE, { noStairs: true })!;
+
+  test("starts by going out, and turns from the way the person walked", () => {
+    const route = toC([600, 550]); // 100 px below the hallway.
+    expect(route.text).toBe(
+      "Go out to the hallway. Turn left. Pass 2 doors on your right. Turn right. You're at the exit, Ramp.",
+    );
+    expect(route.steps.map((step) => step.turn)).toEqual(["out", "left", "right", "arrive"]);
+  });
+
+  test("turns the other way when the room is on the other side", () => {
+    expect(toC([400, 550], { doors: [] }).text).toBe(
+      "Go out to the hallway. Turn right. Turn right. You're at the exit, Ramp.",
+    );
+  });
+
+  test("says where the room is, and keeps the rest of the route in the hallway", () => {
+    const route = toC([600, 550]);
+    expect(route.room).toEqual({ x: 1100, y: 600 });
+    expect(route.nodeIds).toEqual([START_ID, "J1", "C"]);
+    expect(route.points[0]).toEqual({ x: 1100, y: 500 });
+  });
+
+  test("doesn't count someone within 2% of the diagonal as being in a room", () => {
+    const route = toC([544, 550]); // 44 px. The limit is 44.7 px.
+    expect(route.room).toBeNull();
+    expect(route.text).toMatch(/^Go left\./);
+    expect(toC([546, 550]).text).toMatch(/^Go out to the hallway\./);
+  });
+
+  test("goes straight on into a hallway that starts at the door", () => {
+    const sign = floorOf([500, 400], [["W", 500, 500, "deadend"], ["X", 500, 900, "exit"]], ["W-X"]);
+    expect(findRoute(sign, SIZE)?.text).toBe("Go out to the hallway. Go straight ahead. You're at the exit.");
+  });
+
+  // Like the sign with one exit: the stairs are below the end of a hallway to the person's right.
+  test("turns toward an exit right outside", () => {
+    const sign = floorOf(
+      [700, 600],
+      [["N", 200, 700, "deadend"], ["J", 700, 700, "junction"], ["X", 760, 700, "exit"]],
+      ["N-J", "J-X"],
+    );
+    expect(findRoute(sign, SIZE)?.text).toBe("Go out to the hallway. Turn right. You're at the exit.");
+  });
+
+  // The door of their own room is where they come out, so it may not be one they walk past.
+  test("gives no door number when their own door could be counted", () => {
+    const route = toC([400, 550]); // Doors 201 and 202 are on this side, and 202 is the closest.
+    expect(route.steps[1].doors).toBeNull();
+    expect(route.text).not.toMatch(/door/);
+  });
+
+  test("still counts when their own door is behind them", () => {
+    const own = { point: [470, 560] as [number, number], label: "203", edge: null };
+    expect(toC([400, 550], { doors: [...floor.doors, own] }).steps[1].doors).toEqual({ left: 0, right: 2 });
   });
 });
