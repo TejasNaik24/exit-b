@@ -49,4 +49,21 @@ describe("findBackup", () => {
     expect(green(sign).destination.id).toBe("C");
     expect(backup(sign)).toBeNull();
   });
+
+  // A and B need stairs. Only C and D don't.
+  test("stays off stairs when asked", () => {
+    const floor = testSign();
+    const noStairs = findRoute(floor, SIZE, { noStairs: true })!;
+    expect(noStairs.destination.id).toBe("C");
+    expect(findBackup(floor, SIZE, noStairs)?.destination.id).toBe("B");
+    expect(findBackup(floor, SIZE, noStairs, { noStairs: true })).toBeNull();
+
+    const withRamp = testSign({
+      nodes: [...floor.nodes, { id: "D", point: [100, 700], kind: "exit", label: "Ramp 2", needsStairs: false }],
+      edges: [...floor.edges, { from: "J2", to: "D" }],
+    });
+    const first = findRoute(withRamp, SIZE, { noStairs: true })!;
+    const second = findBackup(withRamp, SIZE, first, { noStairs: true })!;
+    expect(new Set([first.destination.id, second.destination.id])).toEqual(new Set(["C", "D"]));
+  });
 });

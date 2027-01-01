@@ -28,8 +28,14 @@ export type Step = {
   hallways: Sides;
   /** Exit doors walked past, so nobody takes a blocked one by mistake. */
   exits: Sides;
+  /** The part of the route's `points` this step covers, as first and last position. null for the way to the hallway. */
+  stretch: [number, number] | null;
+  /** The doors behind `doors`, as positions in `sign.doors`. Empty when they can't be counted. */
+  passed: PassedDoor[];
   text: string;
 };
+
+type PassedDoor = { door: number; side: "left" | "right" };
 
 export type Route = {
   source: "printed" | "computed";
@@ -375,7 +381,7 @@ export function findRoute(
   }
 
   const steps: Step[] = [];
-  const walks: { legs: Leg[]; insideStops: Hallway[] }[] = []; // One for each step.
+  const walks: { legs: Leg[]; insideStops: Hallway[]; end: number }[] = []; // One for each step. `end` is a position in `path`.
   // Facing the sign, the top of the map is straight ahead. Once in the hallway, it's the way they walked to get there.
   const facing: XY = { x: 0, y: -1 };
   let heading = offHallway ? minus(placeOf(START_ID), offHallway) : facing;
@@ -400,14 +406,15 @@ export function findRoute(
       for (const branch of branches) (branch.isHallway ? passed : exits)[branch.degrees > 0 ? "right" : "left"]++;
       lastWalk.legs.push(leg);
       lastWalk.insideStops.push(...insideStops);
+      lastWalk.end = path.indexOf(to);
     } else {
       let turn: Step["turn"] = turnFor(degrees);
       if (isStraight) {
         if (rivals.length > 0 && rivals.every((rival) => rival.degrees < degrees)) turn = "keep-right";
         if (rivals.length > 0 && rivals.every((rival) => rival.degrees > degrees)) turn = "keep-left";
       }
-      steps.push({ turn, doors: null, hallways: { left: 0, right: 0 }, exits: { left: 0, right: 0 }, text: "" });
-      walks.push({ legs: [leg], insideStops });
+      steps.push(plainStep(turn, null, ""));
+      walks.push({ legs: [leg], insideStops, end: path.indexOf(to) });
     }
     heading = along;
   }
@@ -431,8 +438,7 @@ export function findRoute(
       .filter(({ at }) => dot(minus(at, position.get(START_ID)!), minus(offHallway, position.get(START_ID)!)) > 0)
       .sort((p, q) => distance(p.at, offHallway) - distance(q.at, offHallway))[0];
 
-  type Passed = "left" | "right" | "no" | "unclear";
-  function passDoor({ at, isFar }: PlacedDoor, { from, to }: Leg): Passed {
+  function passDoor({ at, isFar }: PlacedDoor, { from, to }: Leg): PassedDoor["side"] | "no" | "unclear" {
     if (isFar) return "unclear";
     const start = position.get(from)!;
     const along = minus(position.get(to)!, start);
@@ -444,12 +450,12 @@ export function findRoute(
   }
 
   /** Doors passed on one stretch, or null if any of them is in doubt. A wrong count is worse than none. */
-  function countDoors({ legs, insideStops }: (typeof walks)[number]): Sides | null {
+  function findPassedDoors({ legs, insideStops }: (typeof walks)[number]): PassedDoor[] | null {
     if (sign.dropped.doors > 0) return null;
-    const count = { left: 0, right: 0 };
-    for (const door of doors) {
+    const passed: PassedDoor[] = [];
+    for (const [index, door] of doors.entries()) {
       const answers = new Set(
-        door.hallways.map((hallway): Passed => {
+        door.hallways.map((hallway) => {
           const leg = legs.find((candidate) => candidate.hallway === hallway);
           if (leg) return passDoor(door, leg);
           return insideStops.includes(hallway) ? "unclear" : "no";
@@ -459,21 +465,24 @@ export function findRoute(
       if (answers.size > 1 || answer === "unclear") return null;
       if (answer === "no") continue;
       if (door === ownDoor) return null; // They may come out there, and not walk past it.
-      count[answer]++;
+      passed.push({ door: index, side: answer });
     }
-    return count;
+    return passed;
   }
 
+  const last = path.length - 1;
   steps.forEach((step, i) => {
-    step.doors = countDoors(walks[i]);
+    const passed = findPassedDoors(walks[i]);
+    const on = (side: PassedDoor["side"]) => passed!.filter((door) => door.side === side).length;
+    step.doors = passed && { left: on("left"), right: on("right") };
+    step.passed = passed ?? [];
+    // Where a junction was read twice, the tiny bit between its two nodes belongs to the next step.
+    step.stretch = [i === 0 ? 0 : walks[i - 1].end, i === steps.length - 1 ? last : walks[i].end];
     step.text = [turnText(step.turn, i === 0 && !offHallway), passText(step)].filter(Boolean).join(" ");
   });
-  const plainStep = (turn: Step["turn"], text: string): Step => {
-    return { turn, doors: null, hallways: { left: 0, right: 0 }, exits: { left: 0, right: 0 }, text };
-  };
-  if (isInRoom) steps.unshift(plainStep("out", "Go out to the hallway."));
-  else if (offHallway) steps.unshift(plainStep(turnToHallway, toHallwayText(turnToHallway)));
-  steps.push(plainStep("arrive", arriveText(end)));
+  if (isInRoom) steps.unshift(plainStep("out", null, "Go out to the hallway."));
+  else if (offHallway) steps.unshift(plainStep(turnToHallway, null, toHallwayText(turnToHallway)));
+  steps.push(plainStep("arrive", [last, last], arriveText(end)));
 
   return {
     source: printed ? "printed" : "computed",
@@ -485,6 +494,11 @@ export function findRoute(
     steps,
     text: steps.map((step) => step.text).join(" "),
   };
+}
+
+function plainStep(turn: Step["turn"], stretch: Step["stretch"], text: string): Step {
+  const none = () => ({ left: 0, right: 0 });
+  return { turn, doors: null, hallways: none(), exits: none(), stretch, passed: [], text };
 }
 
 type PlainTurn = "straight" | "left" | "right" | "around";

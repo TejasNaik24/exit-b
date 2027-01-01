@@ -698,3 +698,32 @@ describe("in an open area off the hallway", () => {
     expect(toC([544, 550]).text).toMatch(/^Go left\. Pass/);
   });
 });
+
+describe("linking steps to the line", () => {
+  test("each step says which points of the line it covers", () => {
+    const route = findRoute(floor, SIZE, { noStairs: true })!;
+    expect(route.nodeIds).toEqual([START_ID, "J1", "C"]);
+    expect(route.steps.map(({ turn, stretch }) => [turn, stretch])).toEqual([
+      ["left", [0, 1]],
+      ["right", [1, 2]],
+      ["arrive", [2, 2]],
+    ]);
+  });
+
+  test("a step that goes straight through a junction covers both parts", () => {
+    const route = findRoute(floor, SIZE)!;
+    expect(route.nodeIds).toEqual([START_ID, "J1", "A"]);
+    expect(route.steps[0]).toMatchObject({ turn: "left", stretch: [0, 2] });
+  });
+
+  test("each step says which doors it counts, and on which side", () => {
+    const route = findRoute(floor, SIZE)!;
+    expect(route.steps[0].passed).toEqual([{ door: 0, side: "right" }, { door: 1, side: "right" }]);
+    expect(route.steps[1].passed).toEqual([]);
+  });
+
+  test("lists no doors when they can't be counted", () => {
+    const route = findRoute(testSign({ dropped: { doors: 1, printedRoutes: [] } }), SIZE)!;
+    expect(route.steps[0]).toMatchObject({ doors: null, passed: [] });
+  });
+});
