@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { photoBox, project } from "@/lib/floor/camera";
 import { atDoor, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
 import { type FloorSign, signsOn } from "@/lib/floor/signs";
@@ -52,6 +52,7 @@ export function Floor({
   children, className, onReady, onBuilt, onSays,
 }: Props) {
   const theater = useTheater();
+  const isOff = useSyncExternalStore(theater.subscribe, () => theater.state() === "off", () => false);
   const space = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const sizes = useRef(new Map<string, Size>());
@@ -81,7 +82,11 @@ export function Floor({
   });
 
   /** Puts every sign next to its place. They stand once the walls do, and the wave has come by. */
-  const putUp = useEffectEvent((camera: Camera, screen: Size, { moment, isBuilt }: Frame, before: Placed[]): Placed[] => {
+  const putUp = useEffectEvent((camera: Camera | null, screen: Size, { moment, isBuilt }: Frame, before: Placed[]): Placed[] => {
+    if (!camera) {
+      for (const element of layer.current!.children) element.removeAttribute("data-up");
+      return before;
+    }
     const { start: you, doors } = plan.floor;
     const on = ({ x, y }: XY, height = 0) => project(camera, [x, height, y], screen);
     const standing = moment.walls < 1 ? [] : signs.filter(({ id }) => sizes.current.has(id) && (isBuilt || moment.wave >= upAt.get(id)!));
@@ -140,9 +145,9 @@ export function Floor({
       drawn(camera, _, screen) {
         before = putUp(camera, screen, frame, before);
         listen(frame);
-        if (!told.ready) tell("ready");
+        if (!told.ready && camera) tell("ready");
         if (!told.built && frame.isBuilt) tell("built");
-        told.ready = true;
+        told.ready ||= camera !== null;
         told.built = frame.isBuilt;
       },
     });
@@ -162,6 +167,16 @@ export function Floor({
     director.light((step !== null && rest.way?.stretches[step]) || null);
     wake();
   }, [theater, plan, photo, light, fitted, show, rest, isFlat, step, view]);
+
+  // Without 3D there's nothing to wait for, so the page goes straight on to the words.
+  const goOn = useEffectEvent(() => {
+    tell("ready");
+    if (show !== "photo") tell("built");
+    onSays?.({ isBlocked, noStairs, isClosed: isBlocked && ways.a !== null });
+  });
+  useEffect(() => {
+    if (isOff) goOn();
+  }, [isOff, show, isBlocked, noStairs]);
 
   // A sign is as big as its words and its font, and both can change.
   useLayoutEffect(() => {

@@ -102,19 +102,20 @@ uniform vec3 uFloor;
 uniform float uClean, uPrint, uTrim, uBlack, uSwap;
 ${LIGHT}
 void main() {
-  if (any(lessThan(vUv, vec2(0.0))) || any(greaterThan(vUv, vec2(1.0)))) { if (uTrim < 0.5) discard; }
+  bool outside = any(lessThan(vUv, vec2(0.0))) || any(greaterThan(vUv, vec2(1.0)));
   vec2 off = abs(vAt - 0.5 * uSize) - 0.5 * uSize - 2.0;
   float sheet = 1.0 - smoothstep(0.0, fwidth(vAt.x) * 1.5, max(off.x, off.y));
   float edge = texture(uEdge, regionUv(vAt)).r;
   float soft = fwidth(edge) * 0.75;
   float alpha = mix(sheet, smoothstep(-soft, soft, edge), uTrim);
+  // Where the photo ends before the map does, clean paper appears while the rest gets clean.
+  if (outside) alpha *= uClean;
   if (alpha < 0.004) discard;
 
   vec3 raw = texture(uPhoto, vUv).rgb;
   float grey = dot(raw, vec3(0.299, 0.587, 0.114));
   vec3 ink = mix(raw, raw + 1.0 - 2.0 * grey, uSwap) / max(texture(uPaper, vUv).r, 0.05);
   ink = clamp((ink - uBlack) / (1.0 - uBlack), 0.0, 1.0);
-  bool outside = any(lessThan(vUv, vec2(0.0))) || any(greaterThan(vUv, vec2(1.0)));
   ink = mix(vec3(1.0), outside ? vec3(1.0) : ink, uPrint);
 
   vec2 shade = shadeAt(vAt);

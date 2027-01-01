@@ -48,8 +48,9 @@ export type Shot = {
 export type Stage = {
   /** Puts a floor on the stage. It's ready when the promise is done, so the first picture doesn't stutter. */
   load(play: Play): Promise<void>;
-  resize(screen: Size, pixelRatio: number): void;
-  /** Draws it right now. Use the camera it gives back for labels and clicks. null if nothing is loaded. */
+  /** `screen` in CSS pixels, `pixels` in real ones. */
+  resize(screen: Size, pixels: Size): void;
+  /** Draws it right now. Use the camera it gives back for labels and clicks. null if nothing is loaded or the chip is gone. */
   show(shot: Shot): Camera | null;
   /** Empties it, for a page that shows no floor. */
   clear(): void;
@@ -69,8 +70,10 @@ const OPEN = Math.PI / 2; // How far a door swings open.
 /** A color as the chip needs it. The numbers stay what they are in CSS. */
 const color = (hex: string) => new Vector3(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255));
 
-/** `onRestored` is called when the chip comes back after the phone was locked. Then it has to be drawn again. */
-export function createStage(host: HTMLElement, onRestored: () => void): Stage {
+/** A browser can take the graphics chip away, for example while the phone is locked. When it comes back, it has to be drawn again. */
+type Chip = { onLost(): void; onRestored(): void };
+
+export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): Stage {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
   renderer.autoClear = false;
   renderer.setClearColor(0, 0);
@@ -84,10 +87,17 @@ export function createStage(host: HTMLElement, onRestored: () => void): Stage {
   let screen: Size = { width: 1, height: 1 };
   let set: (ReturnType<typeof build> & { prepared?: Promise<unknown> }) | null = null;
 
+  let isGone = false;
+  const lost = () => {
+    isGone = true;
+    onLost();
+  };
   const restored = () => {
+    isGone = false;
     set?.daylight.again();
     onRestored();
   };
+  canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", restored);
 
   function aim({ position, right, up, back, fov, offset }: Camera, region: Rect, highest: number) {
@@ -119,13 +129,12 @@ export function createStage(host: HTMLElement, onRestored: () => void): Stage {
       await (next.prepared = renderer.compileAsync(scene, eye));
       if (set === next) next.warmUp();
     },
-    resize(size, pixelRatio) {
+    resize(size, pixels) {
       screen = size;
-      renderer.setPixelRatio(pixelRatio);
-      renderer.setSize(size.width, size.height, false);
+      renderer.setSize(pixels.width, pixels.height, false);
     },
     show({ moment, view, home, free, photo, step, flow = 0, dim = 0 }) {
-      if (!set) return null;
+      if (!set || isGone) return null;
       const turned = { ...view, turn: view.turn * moment.tilt, tilt: view.tilt * moment.tilt };
       // The photo is always there as a whole, even if you then stand close to the floor.
       const camera = between(fitCamera(set.photo, { ...turned, zoom: 1 }, screen, photo), fitCamera(set.edges, turned, screen, free, home), moment.straight, screen);
@@ -136,6 +145,7 @@ export function createStage(host: HTMLElement, onRestored: () => void): Stage {
       return camera;
     },
     dispose() {
+      canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
       canvas.remove();
       void clear().then(() => {
@@ -203,7 +213,8 @@ function build({ floor, photo, size, light, wave, look }: Play, renderer: WebGLR
   const hallways = floor.hallways.map(({ a, b }, i): Strip => ({ points: [a, b], seen: floor.seen.hallways[i].map(seenAt), walked: [0, distance(a, b)] }));
   const found = put(keep(bandGeometry(hallways)), material(shaders.found, { uColor: color(look.found), uHalf: 0, uLeast: 3, uHeight: 0.06 }, { ...see, side: DoubleSide }), 3);
   const waves = (wave?.hallways ?? []).map(({ a, b, atA, atB }): Strip => ({ points: [a, b], walked: [atA, atB] }));
-  const runner = put(keep(bandGeometry(waves)), material(shaders.wave, { uColor: color(look.wayOut), uHalf: floor.halfWidth, uLeast: 0, uHeight: 0.5 }, { ...see, depthWrite: true, side: DoubleSide }), 4);
+  // Below the line to the exit. Above it, the wave would hide the line until the very end.
+  const runner = put(keep(bandGeometry(waves)), material(shaders.wave, { uColor: color(look.wayOut), uHalf: floor.halfWidth, uLeast: 0, uHeight: 0.08 }, { ...see, depthWrite: true, side: DoubleSide }), 4);
   put(keep(dotGeometry(floor, seenAt, look)), material(shaders.dots, {}, { ...see, depthTest: false, side: DoubleSide }), 8);
 
   // The building.

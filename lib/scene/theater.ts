@@ -1,7 +1,8 @@
 import type { Camera, Size } from "../floor/types";
 import { type Clock, createClock } from "../motion/clock";
+import { pixelsFor } from "./pixels";
 import { probe } from "./probe";
-import type { Play, Shot, Stage } from "./stage";
+import type { createStage, Play, Shot, Stage } from "./stage";
 
 // There's one stage for the whole site, so going from the landing page to the app doesn't start 3D twice.
 // The page that is open decides what's on it.
@@ -11,8 +12,8 @@ export type Act = {
   play: Play;
   /** Says what to draw right now, or null for nothing yet. `again` asks for another picture after this one. */
   direct(now: number, passed: number, screen: Size): (Shot & { again: boolean }) | null;
-  /** It's drawn. Now the labels can go to their places. */
-  drawn(camera: Camera, shot: Shot, screen: Size): void;
+  /** It's drawn. Now the labels can go to their places. null: the graphics chip is gone for now, so there's nothing to see. */
+  drawn(camera: Camera | null, shot: Shot, screen: Size): void;
 };
 
 export type Theater = {
@@ -20,14 +21,22 @@ export type Theater = {
   open(host: HTMLElement): () => void;
   /** Takes the stage. `wake` asks for a new picture, `leave` gives the stage back. */
   perform(act: Act): { wake(): void; leave(): void };
-  /** off: this browser can't draw in 3D, or the address says ?3d=off. */
+  /**
+   * off: there's no 3D. This browser can't, the address says ?3d=off, or it didn't come. Then the page goes on without it.
+   * On a slow connection it can still become ready after that.
+   */
   state(): "waiting" | "ready" | "off";
   subscribe(listener: () => void): () => void;
 };
 
-const SHARPEST = 2; // Pixels per CSS pixel. More costs a phone a lot and nobody sees it.
+const PATIENCE = 10_000; // ms. By then the page goes on, with 3D or without.
+const AGAIN = 1500; // ms before the second and last try.
+const GONE = 3000; // ms. The chip mostly comes back in one second. After this we stop waiting for it.
 
-export function createTheater(): Theater {
+/** For tests: where the stage comes from, and whether this browser can draw. */
+type Parts = { loadStage?: () => Promise<{ createStage: typeof createStage }>; canDraw?: () => boolean };
+
+export function createTheater({ loadStage = () => import("./stage"), canDraw = () => probe() === "fine" }: Parts = {}): Theater {
   const listeners = new Set<() => void>();
   let state: ReturnType<Theater["state"]> = "waiting";
   let act: Act | null = null;
@@ -37,6 +46,7 @@ export function createTheater(): Theater {
   let screen: Size = { width: 1, height: 1 };
 
   const become = (next: typeof state) => {
+    if (next === state) return;
     state = next;
     for (const listener of listeners) listener();
   };
@@ -45,8 +55,7 @@ export function createTheater(): Theater {
     if (!stage || !act || !isLoaded) return false;
     const shot = act.direct(now, passed, screen);
     if (!shot) return false;
-    const camera = stage.show(shot);
-    if (camera) act.drawn(camera, shot, screen);
+    act.drawn(stage.show(shot), shot, screen);
     return shot.again;
   }
 
@@ -69,37 +78,86 @@ export function createTheater(): Theater {
     },
 
     open(host) {
-      let isOpen = true;
+      const closing = new AbortController();
+      const { signal } = closing;
       const ticking = (clock = createClock(draw));
+      const look = () => ticking.rest(document.hidden);
+      document.addEventListener("visibilitychange", look, { signal });
+      look();
+
+      let exact: Size | null = null;
       const measure = () => {
-        screen = { width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight) };
-        stage?.resize(screen, Math.min(SHARPEST, window.devicePixelRatio));
+        const { width, height } = host.getBoundingClientRect();
+        screen = { width: Math.max(1, width), height: Math.max(1, height) };
+        stage?.resize(screen, pixelsFor(screen, devicePixelRatio, exact));
         // A new size empties the picture, so it has to be drawn again before anyone sees that.
         if (draw(performance.now(), 0)) ticking.wake();
       };
-      const sizes = new ResizeObserver(measure);
-      const look = () => ticking.rest(document.hidden);
-      document.addEventListener("visibilitychange", look);
-      look();
+      const sizes = new ResizeObserver(([{ devicePixelContentBoxSize: pixels }]) => {
+        exact = pixels ? { width: pixels[0].inlineSize, height: pixels[0].blockSize } : null;
+        measure();
+      });
+      const watch = () => {
+        try {
+          sizes.observe(host, { box: "device-pixel-content-box" });
+        } catch {
+          // Safari. There it's the size on the page, and we have to ask when the window moves to a sharper screen.
+          sizes.observe(host);
+          const ask = () => {
+            matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", ask, { once: true, signal });
+            measure();
+          };
+          ask();
+        }
+      };
+
+      const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+      let missing: ReturnType<typeof setTimeout> | undefined;
+      const chip = {
+        onLost() {
+          clearTimeout(missing);
+          missing = setTimeout(() => void build(), GONE);
+          draw(performance.now(), 0);
+        },
+        onRestored() {
+          clearTimeout(missing);
+          ticking.wake();
+        },
+      };
+      /** Puts up a new stage. If the file doesn't come or the browser has no picture for us, it tries once more. */
+      async function build(isLast = false): Promise<void> {
+        stage?.dispose();
+        stage = null;
+        isLoaded = false;
+        try {
+          const { createStage } = await loadStage();
+          if (signal.aborted) return;
+          stage = createStage(host, chip);
+        } catch {
+          if (isLast && !signal.aborted) return become("off");
+          await wait(AGAIN);
+          return signal.aborted ? undefined : build(true);
+        }
+        measure();
+        become("ready");
+        await load();
+      }
 
       // First the page, then 3D.
       const start = async () => {
         const wish = new URLSearchParams(location.search).get("3d");
-        if (wish === "off" || (wish !== "on" && probe() !== "fine")) return become("off");
-        const { createStage } = await import("./stage");
-        if (!isOpen) return;
-        stage = createStage(host, () => ticking.wake());
-        sizes.observe(host);
-        measure();
-        become("ready");
-        await load();
+        if (wish === "off" || (wish !== "on" && !canDraw())) return become("off");
+        const patience = setTimeout(() => signal.aborted || become("off"), PATIENCE);
+        await build();
+        clearTimeout(patience);
+        if (!signal.aborted) watch();
       };
-      const frame = requestAnimationFrame(() => setTimeout(() => isOpen && start()));
+      const frame = requestAnimationFrame(() => setTimeout(() => signal.aborted || void start()));
 
       return () => {
-        isOpen = false;
+        closing.abort();
         cancelAnimationFrame(frame);
-        document.removeEventListener("visibilitychange", look);
+        clearTimeout(missing);
         sizes.disconnect();
         ticking.stop();
         stage?.dispose();
