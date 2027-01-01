@@ -1,0 +1,113 @@
+import type { NodeKind, Point, Sign } from "../sign/schema";
+import { findRoute } from "../sign/route";
+import { crossing, opening, placeDoors, pointAt, spotAt, type Spot } from "./doors";
+import { boxAlong, distance, type Hallway } from "./geometry";
+import { move, straighten, toPixels } from "./straighten";
+import { tidy } from "./tidy";
+import type { Floor, FloorExit, Picture, Size, Wall, XY } from "./types";
+import { cutAll, wallsAlong } from "./walls";
+
+// Floor units.
+const USUAL_HALF_WIDTH = 1.5;
+const LINE_NEEDS = 0.7; // At least this much to each side of the middle stays free, so the line fits.
+const EXIT_WALL = { before: 3.5, behind: 3 }; // An exit's wall is this close to Gemini's point, or there is none.
+
+/** Places a hallway leads to. They have a door, and people see their name. */
+const PLACES: ReadonlySet<NodeKind> = new Set(["exit", "stairs", "elevator", "refuge"]);
+
+/** Turns a reading into a floor. `picture` is what our own code found in the photo. Every sign works without it. */
+export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Floor {
+  const straight = picture?.straight ?? straighten(sign.mapCorners, photo);
+  const onFloor = (point: Point) => move(straight.toFloor, toPixels(point, photo));
+
+  const seenPlaces = new Map(sign.nodes.map(({ id, point }) => [id, onFloor(point)]));
+  const places = tidy(seenPlaces, sign.edges.map(({ from, to }) => [from, to]));
+  const between = (all: Map<string, XY>) => sign.edges.map(({ from, to }): Hallway => ({ from, to, a: all.get(from)!, b: all.get(to)! }));
+  const seen = between(seenPlaces);
+  const hallways = between(places);
+
+  const seenDoors = sign.doors.map(({ point }) => onFloor(point));
+  const spots = hallways.length === 0 ? [] : sign.doors.map(({ edge }, i): Spot => {
+    const isOwn = ({ from, to }: Hallway) => edge !== null && edge.includes(from) && edge.includes(to);
+    return spotAt(seenDoors[i], seen, seen.some(isOwn) ? isOwn : undefined);
+  });
+  const halfWidth = picture?.halfWidth ?? halfWidthFromDoors(spots) ?? USUAL_HALF_WIDTH;
+
+  const closed = new Set(sign.nodes.filter(({ kind }) => PLACES.has(kind)).map(({ id }) => id));
+  const walls = picture?.walls ?? wallsAlong(hallways, halfWidth, closed);
+  const doors = hallways.length === 0
+    ? seenDoors.map((at) => ({ at, angle: 0, width: 1 }))
+    : placeDoors(spots, hallways, walls, halfWidth);
+  const exits = sign.nodes
+    .filter(({ kind }) => PLACES.has(kind))
+    .map(({ id, kind, label, needsStairs }): FloorExit => {
+      return { id, kind, ...exitDoor(places.get(id)!, hallways.find(({ from, to }) => from === id || to === id), walls, halfWidth), name: label, needsStairs };
+    });
+
+  const { start, entry } = whereYouStand(sign, photo, straight.toFloor, seen, hallways, halfWidth);
+  const clear = Math.max(LINE_NEEDS, 0.45 * halfWidth);
+  return {
+    straight,
+    halfWidth,
+    outline: picture?.outline ?? null,
+    hallways,
+    walls: cutAll(walls, [
+      ...(picture?.walls ? hallways.map((hallway) => boxAlong(hallway, clear)) : []),
+      ...doors.map(({ at, angle, width }) => opening(at, angle - Math.PI / 2, width)),
+      ...exits.map(({ at, angle, width }) => opening(at, angle, width)),
+      ...(start && entry && start !== entry ? [boxAlong({ a: start, b: entry }, LINE_NEEDS)] : []),
+    ]),
+    doors,
+    exits,
+    start,
+    entry,
+    seen: {
+      hallways: seen.map(({ a, b }) => [a, b]),
+      doors: seenDoors,
+      exits: exits.map(({ id }) => seenPlaces.get(id)!),
+      start: sign.youAreHere && onFloor(sign.youAreHere),
+    },
+  };
+}
+
+/** Half the hallway's width, from how far the doors are from its middle. null if they don't agree. */
+function halfWidthFromDoors(spots: Spot[]): number | null {
+  const away = spots.filter(({ past }) => past === 0).map(({ right }) => Math.abs(right)).sort((p, q) => p - q);
+  if (away.length < 5) return null;
+  const middle = away[Math.floor(away.length / 2)];
+  const agree = away.filter((value) => Math.abs(value - middle) <= 0.35 * middle).length / away.length;
+  return agree >= 0.55 && middle >= 0.4 && middle <= 5 ? middle : null;
+}
+
+/** The door at the end of a hallway. Gemini's point can be a little in front of the wall, or behind it. */
+function exitDoor(place: XY, hallway: Hallway | undefined, walls: Wall[], halfWidth: number): Pick<FloorExit, "at" | "angle" | "width"> {
+  const width = Math.min(1.6 * halfWidth, 3);
+  if (!hallway) return { at: place, angle: 0, width };
+  const other = distance(hallway.a, place) > distance(hallway.b, place) ? hallway.a : hallway.b;
+  const length = distance(other, place);
+  const angle = Math.atan2(place.y - other.y, place.x - other.x);
+  const inWalls = walls
+    .flatMap((wall) => crossing(other, angle, wall))
+    .filter((along) => along > 0.3 && along >= length - EXIT_WALL.before && along <= length + EXIT_WALL.behind)
+    .sort((p, q) => Math.abs(p - length) - Math.abs(q - length));
+  const along = inWalls[0] ?? length;
+  return { at: { x: other.x + Math.cos(angle) * along, y: other.y + Math.sin(angle) * along }, angle, width };
+}
+
+/** In the middle of the hallway, because the dot is often printed beside it. Or on the dot, if you first have to get to the hallway. */
+function whereYouStand(sign: Sign, photo: Size, toFloor: number[], seen: Hallway[], hallways: Hallway[], halfWidth: number): Pick<Floor, "start" | "entry"> {
+  if (!sign.youAreHere) return { start: null, entry: null };
+  const dot = move(toFloor, toPixels(sign.youAreHere, photo));
+  if (hallways.length === 0) return { start: dot, entry: dot };
+  // The route knows best which hallway you are in. Without a way out, the closest one will do.
+  const route = findRoute(sign, photo);
+  const spot = spotAt(route ? move(toFloor, route.points[0]) : dot, seen);
+  const isOff = route ? route.offHallway !== null : spot.away > 2 * halfWidth;
+  if (!isOff) {
+    const start = pointAt({ ...spot, past: 0, right: 0 }, hallways);
+    return { start, entry: start };
+  }
+  const own = hallways[spot.hallway];
+  const entry = pointAt({ ...spotAt(dot, [own]), hallway: spot.hallway, past: 0, right: 0 }, hallways);
+  return { start: dot, entry };
+}

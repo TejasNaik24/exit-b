@@ -57,9 +57,14 @@ export type FloorExit = {
   at: XY;
   /** The direction someone walks out, in radians. 0 is to the right, a quarter turn is down. */
   angle: number;
+  /** How wide the opening in the wall is. */
+  width: number;
   name: string | null;
   needsStairs: boolean | null;
 };
+
+/** `angle` is the direction of the wall the door is in, with the hallway on its right. */
+export type FloorDoor = { at: XY; angle: number; width: number };
 
 export type Floor = {
   straight: Straight;
@@ -68,11 +73,13 @@ export type Floor = {
   outline: XY[] | null;
   hallways: { from: string; to: string; a: XY; b: XY }[];
   walls: Wall[];
-  /** In the order of `sign.doors`. `angle` is the direction of the wall the door is in. */
-  doors: { at: XY; angle: number }[];
+  /** In the order of `sign.doors`. */
+  doors: FloorDoor[];
   exits: FloorExit[];
   /** Where you stand, or null without a dot. */
   start: XY | null;
+  /** Where you step into the hallway. The same as `start` if you are in one. */
+  entry: XY | null;
   /** The same things where Gemini saw them. The floor starts out like this, and folds back to it. */
   seen: { hallways: [XY, XY][]; doors: XY[]; exits: XY[]; start: XY | null };
 };

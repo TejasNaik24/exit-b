@@ -1,4 +1,4 @@
-import type { Sign } from "../sign/schema";
+import type { Point, Sign } from "../sign/schema";
 import type { Matrix, Size, Straight, XY, XYZ } from "./types";
 
 // The focal length of a phone camera, as a share of the photo's longer side. It can't be worked out from
@@ -8,6 +8,9 @@ const FOCAL_LENGTH = 0.75;
 const SQUARE_WITHIN_DEGREES = 4;
 const SMALLEST_BOX = 0.02; // Share of the photo's longer side.
 
+/** Gemini counts 0 to 1000 in both directions, and y comes first. */
+export const toPixels = ([y, x]: Point, photo: Size): XY => ({ x: (x / 1000) * photo.width, y: (y / 1000) * photo.height });
+
 export function move(m: Matrix, { x, y }: XY): XY {
   const w = m[6] * x + m[7] * y + m[8];
   return { x: (m[0] * x + m[1] * y + m[2]) / w, y: (m[3] * x + m[4] * y + m[5]) / w };
@@ -15,9 +18,8 @@ export function move(m: Matrix, { x, y }: XY): XY {
 
 /** How the map was photographed, worked out from its four corners. */
 export function straighten(corners: Sign["mapCorners"], photo: Size): Straight {
-  const inPixels = corners && [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft].map(
-    ([y, x]): XY => ({ x: (x / 1000) * photo.width, y: (y / 1000) * photo.height }),
-  );
+  const inPixels =
+    corners && [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft].map((corner) => toPixels(corner, photo));
   return (inPixels && fromCorners(inPixels, photo)) || fromBox(inPixels, photo);
 }
 
