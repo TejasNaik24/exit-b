@@ -12,6 +12,8 @@ import { findRoute, type Route } from "../sign/route";
 import type { Sign } from "../sign/schema";
 import type { Rest } from "./flip";
 
+const AT_CORNER = 0.001; // A share of the hallway.
+
 /** Which of the four answers: the way out or the other one, with stairs or without. */
 export type Wish = { isBlocked: boolean; noStairs: boolean };
 
@@ -64,11 +66,13 @@ function withPrintedDoors(sign: Sign, size: Size, { straight, hallways, doors, s
     ...sign,
     doors: sign.doors.map((door, i) => {
       if (!doors[i].isPrinted) return door;
-      const spot = spotAt(doors[i].at, hallways);
+      const spot = spotAt(doors[i].at, hallways, ({ a, b }) => Math.abs(Math.sin(Math.atan2(b.y - a.y, b.x - a.x) - doors[i].angle)) < 0.5);
       const { from, to } = hallways[spot.hallway];
       // It only moves along the hallway. If Gemini saw it in the middle, it may be one to go through, and doesn't count.
       const { right } = fromLine(seen.doors[i], seenHallways[spot.hallway]);
-      const { x, y } = move(straight.toPhoto, pointAt({ ...spot, right }, seenHallways));
+      // Its gap is in the side wall of this hallway. Right at the corner, that's still beside it and not past it.
+      const share = Math.min(1 - AT_CORNER, Math.max(AT_CORNER, spot.share));
+      const { x, y } = move(straight.toPhoto, pointAt({ ...spot, share, past: 0, right }, seenHallways));
       return { ...door, edge: [from, to], point: [(1000 * y) / size.height, (1000 * x) / size.width] };
     }),
   };

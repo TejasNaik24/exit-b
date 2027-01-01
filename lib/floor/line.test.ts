@@ -6,6 +6,7 @@ import { placeBlockage } from "./blockage";
 import { buildFloor } from "./build";
 import { distance } from "./geometry";
 import { alongLine, drawLine } from "./line";
+import { move } from "./straighten";
 import { gapBetween, INPUTS, isClear, signWith, SIZE } from "./testing";
 import type { Floor, Line } from "./types";
 import { reachedAt, spreadWave } from "./wave";
@@ -62,11 +63,34 @@ describe("drawLine", () => {
   test.each(lines)("$name $which: from you to the exit, and never through a wall", ({ floor, route, line }) => {
     expect(line.points[0]).toEqual(floor.start);
     const exit = floor.exits.find(({ id }) => id === route.destination.id)!;
-    expect(distance(line.points.at(-1)!, exit.at)).toBeLessThan(0.01);
+    expect(distance(line.points.at(-1)!, exit.place)).toBeLessThan(0.01);
     line.points.slice(1).forEach((b, i) => {
       const a = line.points[i];
       if (distance(a, b) > 0.01) expect(isClear(floor.walls, { a, b }, 0.3)).toBe(true);
     });
+  });
+
+  const toStairs = lines.filter(({ name, which }) => /sample\/(hotel|apartments)/.test(name) && which !== "stepFree");
+  test.each(toStairs)("$name $which: through the middle of the door, and on to the stairs behind it", ({ floor, route, line }) => {
+    const exit = floor.exits.find(({ id }) => id === route.destination.id)!;
+    const { at, angle } = alongLine(line, line.door);
+    expect(distance(at, exit.at)).toBeLessThan(0.35);
+    expect(Math.cos(angle - exit.angle)).toBeGreaterThan(0.95); // The line may still be coming around a corner.
+    expect(line.length - line.door).toBeGreaterThan(1.5);
+  });
+
+  test("apartments: the way to Stair 2 turns like the one that is printed on the sign", () => {
+    const { floor, a } = find("sample/apartments");
+    const { points } = lineTo(floor, a)!;
+    // Up through the door, and then left to the stairs. Measured on the photo.
+    const printed = [{ x: 475, y: 284 }, { x: 474, y: 266 }, { x: 460, y: 265 }].map((p) => move(floor.straight.toFloor, p));
+    for (const p of printed) expect(gapBetween([p], points)).toBeLessThan(0.7);
+  });
+
+  test.each(lines)("$name $which: knows how far the door is", ({ floor, route, line }) => {
+    const { at, place } = floor.exits.find(({ id }) => id === route.destination.id)!;
+    expect(distance(alongLine(line, line.door).at, at)).toBeLessThan(0.5);
+    if (distance(at, place) < 0.01) expect(line.door).toBe(line.length);
   });
 
   // In a room near a corner, the closest hallway isn't always where the route begins.
@@ -153,6 +177,17 @@ describe("spreadWave", () => {
     expect(Math.max(...hallways.map(({ atB }) => atB))).toBeLessThanOrEqual(reach + 1e-9);
   });
 
+  test("apartments: goes through the door and around the corner to the stairs, like the line", () => {
+    const { floor, a } = find("sample/apartments");
+    const { hallways } = spreadWave(floor)!;
+    const { points, walked } = lineTo(floor, a)!;
+    for (const along of [25, 45, 70, 90].map((share) => (share / 100) * walked.at(-1)!)) {
+      const { at } = alongLine({ points, walked }, along);
+      const near = hallways.flatMap(({ a: from, b: to, atA }) => (gapBetween([at], [from, to]) < 0.7 ? [atA + distance(from, at)] : []));
+      expect(Math.min(...near.map((when) => Math.abs(when - along)))).toBeLessThan(1);
+    }
+  });
+
   test("passes the doors on the way one after another", () => {
     const { sign, size, picture } = INPUTS.find(({ name }) => name === "sample/hotel")!;
     const floor = buildFloor(sign, size, picture);
@@ -197,6 +232,7 @@ describe("placeBlockage", () => {
     expect(distance(onLine(line!, blockage.along), blockage.at)).toBeLessThan(0.05);
     expect(distance(blockage.at, floor.start!)).toBeGreaterThanOrEqual(3);
     expect(blockage.along).toBeGreaterThan(line!.room);
+    expect(blockage.along).toBeLessThan(line!.door - 2);
     if (b) expect(gapBetween([blockage.at], lineTo(floor, b)!.points)).toBeGreaterThanOrEqual(3);
   });
 

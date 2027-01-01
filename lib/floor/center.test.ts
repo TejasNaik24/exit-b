@@ -26,6 +26,16 @@ describe("center", () => {
     expect(center(before, [["A", "B"]], [], 1)).toEqual(before);
   });
 
+  test("goes through the middle of a door, even if there's more room beside it", () => {
+    // As on the hotel sign: behind the door is a wide stairwell, and the door is close to one of its walls.
+    const before = places({ A: [0, 10], B: [30, 10] });
+    const walls = [wall(0, 8, 30, 8), wall(0, 15, 30, 15)];
+    expect(center(before, [["A", "B"]], walls, 2).get("A")!.y).toBe(10);
+    expect(center(before, [["A", "B"]], walls, 2, () => ({ x: 12, y: 9.1 }))).toEqual(places({ A: [0, 9.1], B: [30, 9.1] }));
+    // But not into a wall, and not far away.
+    expect(center(before, [["A", "B"]], walls, 2, () => ({ x: 12, y: 8.2 })).get("A")!.y).toBe(10);
+  });
+
   test("only looks at walls that run along it, and next to it", () => {
     const before = places({ A: [0, 10], B: [30, 10] });
     const walls = [wall(5, 5, 5, 15), wall(40, 10.1, 60, 10.1), wall(10, 10.1, 10.5, 10.1)];

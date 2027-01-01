@@ -1,17 +1,24 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { readPhoto } from "../photo/read";
 import { sample } from "../photo/testing";
+import { type GoogleEvent, wordsIn } from "../reading/google";
+import type { Recorded } from "../reading/rhythm";
 import { reading } from "../sign/fixtures/readings";
 import { findRoute } from "../sign/route";
+import { parseSign } from "../sign/schema";
 import { buildFloor } from "./build";
 import { distance, fromLine } from "./geometry";
 import { move, straighten, toPixels } from "./straighten";
 import { HOTEL_DOORS, inHotel, INPUTS, isClear, signWith, SIZE } from "./testing";
 import type { Floor, Wall, XY } from "./types";
+import { wayThrough } from "./way";
 
 const floors = INPUTS.map((one) => ({ ...one, floor: buildFloor(one.sign, one.size, one.picture) }));
 const withoutPicture = floors.filter(({ picture }) => picture === null);
 const floorOf = (name: string) => floors.find((one) => one.name.startsWith(name))!;
+
+const samples = () => floors.filter(({ picture }) => picture !== null);
 
 const length = ({ a, b }: Wall) => distance(a, b);
 /** Nobody bumps into a wall in this opening. */
@@ -38,7 +45,10 @@ describe("buildFloor", () => {
   });
 
   test.each(floors)("$name: every hallway is clear, and every door and exit is open", ({ floor }) => {
-    for (const hallway of floor.hallways) expect(isClear(floor.walls, hallway, 0.3, -0.3)).toBe(true);
+    for (const hallway of floor.hallways) {
+      const way = wayThrough(hallway, floor.exits);
+      for (const [i, b] of way.slice(1).entries()) expect(isClear(floor.walls, { a: way[i], b }, 0.3, -0.3)).toBe(true);
+    }
     for (const door of [...floor.doors, ...floor.exits]) expect(isOpen(floor.walls, door)).toBe(true);
   });
 
@@ -56,7 +66,7 @@ describe("buildFloor", () => {
       expect(distance(b, floor.seen.hallways[i][1])).toBeLessThanOrEqual(2);
     });
     floor.doors.forEach(({ at }, i) => expect(distance(at, floor.seen.doors[i])).toBeLessThanOrEqual(7));
-    floor.exits.forEach(({ at }, i) => expect(distance(at, floor.seen.exits[i])).toBeLessThanOrEqual(5));
+    floor.exits.forEach(({ place }, i) => expect(distance(place, floor.seen.exits[i])).toBeLessThanOrEqual(5));
   });
 });
 
@@ -158,6 +168,69 @@ describe("exits", () => {
   });
 });
 
+// The sign says "take the stairs", so the door is the one to the stairs, and not one in the outer wall.
+describe("the way to the stairs", () => {
+  /** The printed doorways, measured by hand: the middle of each gap, in pixels of the photo. */
+  const DOORWAYS = [
+    { sample: "hotel", exit: "E1", at: { x: 462, y: 414 }, out: 180 },
+    { sample: "hotel", exit: "E2", at: { x: 1130, y: 774 }, out: 180 },
+    { sample: "apartments", exit: "E1", at: { x: 639, y: 313 }, out: 180 },
+    { sample: "apartments", exit: "E2", at: { x: 475, y: 283 }, out: -90 },
+  ];
+  const turnBetween = (p: number, q: number) => Math.abs(Math.atan2(Math.sin(p - q), Math.cos(p - q)));
+
+  test.each(DOORWAYS)("$sample $exit: its door stands in the printed doorway", ({ sample: name, exit: id, at, out }) => {
+    const { floor } = floorOf(`sample/${name}`);
+    const exit = floor.exits.find((one) => one.id === id)!;
+    expect(distance(exit.at, move(floor.straight.toFloor, at))).toBeLessThan(0.9);
+    expect(turnBetween(exit.angle, (out * Math.PI) / 180)).toBeLessThan(0.05);
+    expect(exit.width).toBeGreaterThan(1.1);
+    expect(exit.width).toBeLessThan(3.5);
+    // The way goes on behind it.
+    expect(distance(exit.at, exit.place)).toBeGreaterThan(1.5);
+  });
+
+  test("nobody walks out of the third floor into the air", () => {
+    const { floor } = floorOf("sample/hotel");
+    // The outer wall behind Exit A's stairs, and the one behind Exit B's.
+    for (const out of [{ a: { x: 9, y: 19 }, b: { x: 3, y: 19 } }, { a: { x: 64, y: 64 }, b: { x: 58, y: 64 } }]) {
+      expect(isClear(floor.walls, out, 0.3)).toBe(false);
+    }
+  });
+
+  // Gemini sees a sign a little differently each time.
+  test("also with other readings of the same signs", async () => {
+    const live = (JSON.parse(readFileSync("lib/reading/fixtures/hotel-live.json", "utf8")) as Recorded[])
+      .map(({ event }) => wordsIn(event as GoogleEvent))
+      .map((words) => (words?.from === "answer" ? words.text : ""))
+      .join("");
+    const others = [
+      { sample: "hotel", sign: reading("first/01").sign },
+      { sample: "hotel", sign: parseSign(JSON.parse(live)) },
+      { sample: "apartments", sign: reading("first/02").sign },
+    ] as const;
+    for (const { sample: name, sign } of others) {
+      const { pixels, photo } = await sample(name);
+      const floor = buildFloor(sign, photo, readPhoto(pixels, photo, sign));
+      for (const doorway of DOORWAYS.filter((one) => one.sample === name)) {
+        const at = move(floor.straight.toFloor, doorway.at);
+        const exit = floor.exits.reduce((best, one) => (distance(one.at, at) < distance(best.at, at) ? one : best));
+        expect(distance(exit.at, at)).toBeLessThan(0.9);
+        expect(turnBetween(exit.angle, (doorway.out * Math.PI) / 180)).toBeLessThan(0.05);
+        expect(exit.isWayOut).toBe(true);
+      }
+    }
+  });
+
+  test.each(floors)("$name: every exit without stairs behind it keeps its door where the way ends", ({ floor }) => {
+    for (const { at, place, corners, needsStairs, kind } of floor.exits) {
+      if (needsStairs || kind === "stairs") continue;
+      expect(place).toEqual(at);
+      expect(corners).toEqual([]);
+    }
+  });
+});
+
 // One color means "way out" and nothing else. So the floor has to know what is one.
 test("other stairs, elevators and refuges aren't ways out, unless a printed route ends at the stairs", () => {
   const waysOut = (name: string) => floorOf(name).floor.exits.filter(({ isWayOut }) => isWayOut).map(({ id }) => id);
@@ -202,10 +275,9 @@ test.each(["second/02", "sample/apartments"])("%s: a wall stands between the way
 });
 
 describe("printed walls", () => {
-  const samples = floors.filter(({ picture }) => picture !== null);
   const total = (walls: Wall[]) => walls.reduce((sum, wall) => sum + length(wall), 0);
 
-  test.each(samples)("$name: almost all of them stay", ({ floor, picture }) => {
+  test.each(samples())("$name: almost all of them stay", ({ floor, picture }) => {
     // Gone are only the openings for doors and exits, and what really stands in the way.
     const openings = [...floor.doors, ...floor.exits].reduce((sum, { width }) => sum + width, 0);
     expect(total(picture!.walls!) - total(floor.walls)).toBeLessThan(openings + 0.01 * total(picture!.walls!));
@@ -226,7 +298,7 @@ describe("printed walls", () => {
     }
   });
 
-  test.each(samples)("$name: the building holds every hallway, and reaches past every exit", ({ floor }) => {
+  test.each(samples())("$name: the building holds every hallway, and reaches past every exit", ({ floor }) => {
     const isInside = (p: XY) => floor.outline.reduce((inside, a, i) => {
       const b = floor.outline[(i + 1) % floor.outline.length];
       return a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x ? !inside : inside;

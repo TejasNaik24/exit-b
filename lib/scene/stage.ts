@@ -440,7 +440,7 @@ function wallGeometry({ walls, start, straight }: Floor) {
 function dotGeometry({ doors, exits, start, seen }: Floor, seenAt: (p: XY) => XY, look: Look) {
   const dots = [
     ...doors.map(({ at }, i) => ({ seen: seen.doors[i], at, tint: look.found, size: [0, 3.5], you: 0 })),
-    ...exits.map(({ at, isWayOut }, i) => ({ seen: seen.exits[i], at, tint: isWayOut ? look.wayOut : look.found, size: [0, isWayOut ? 7 : 3.5], you: 0 })),
+    ...exits.map(({ place: at, isWayOut }, i) => ({ seen: seen.exits[i], at, tint: isWayOut ? look.wayOut : look.found, size: [0, isWayOut ? 7 : 3.5], you: 0 })),
     ...(start && seen.start ? [{ seen: seen.start, at: start, tint: look.you, size: [0.9, 8], you: 1 }] : []),
   ];
   return instances(geometryOf({ position: [[-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3] }, [0, 2, 1, 1, 2, 3]), {

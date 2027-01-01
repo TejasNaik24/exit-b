@@ -2,6 +2,7 @@ import type { Route } from "../sign/route";
 import { distance, mix } from "./geometry";
 import { move } from "./straighten";
 import type { Floor, Line, XY } from "./types";
+import { closestOn, lengthOf, wayThrough } from "./way";
 
 const CORNER = 1.6; // Floor units. Corners are rounded from this far before to this far after.
 const CORNER_PIECES = 8;
@@ -12,8 +13,18 @@ export function drawLine(route: Route, floor: Floor): Line | null {
   if (route.steps.every(({ turn }) => turn === "arrive")) return null;
 
   const stops = route.nodeIds.slice(1).map((id, i) => ({ at: placeOf(id, floor), seen: move(floor.straight.toFloor, route.points[i + 1]) }));
-  const exit = floor.exits.findIndex(({ id }) => id === route.destination.id);
-  if (exit >= 0) stops[stops.length - 1].at = floor.exits[exit].at;
+  const exit = floor.exits.find(({ id }) => id === route.destination.id);
+  if (exit) {
+    const last = stops[stops.length - 1];
+    last.at = exit.place;
+    // Through the door to the stairs, and there around a corner. You can also be in the middle of this last bit already.
+    const from = stops.length > 1 ? stops[stops.length - 2] : { at: floor.entry, seen: move(floor.straight.toFloor, route.points[0]) };
+    const hallway = floor.hallways.find(({ from, to }) => from === exit.id || to === exit.id)!;
+    const through = wayThrough(hallway, [exit]);
+    const way = hallway.to === exit.id ? through : through.reverse();
+    const walked = stops.length > 1 ? 0 : closestOn(way, floor.entry).along;
+    stops.splice(-1, 0, ...cornersBetween(from, exit.corners.filter((_, i) => lengthOf(way.slice(0, i + 2)) > walked), last));
+  }
   // The first bit has no length for someone in a hallway. But in the photo, the dot is often beside it.
   const way = [
     { at: floor.start, seen: floor.seen.start },
@@ -26,9 +37,11 @@ export function drawLine(route: Route, floor: Floor): Line | null {
   const length = walked[walked.length - 1];
   const room = walked[1];
 
+  const at = (point: number) => (point === route.points.length - 1 ? length : walked[point + 1]);
   const line: Line = {
     points: [], seen: [], walked: [], length, room,
-    stretches: route.steps.map(({ stretch }) => (stretch ? [walked[stretch[0] + 1], walked[stretch[1] + 1]] : [0, room])),
+    door: exit ? closestOn(way.map((stop) => stop.at), exit.at).along : length,
+    stretches: route.steps.map(({ stretch }) => (stretch ? [at(stretch[0]), at(stretch[1])] : [0, room])),
   };
   const add = (at: XY, seen: XY, along: number) => {
     line.points.push(at);
@@ -50,6 +63,14 @@ export function drawLine(route: Route, floor: Floor): Line | null {
     }
   });
   return line;
+}
+
+type Stop = { at: XY; seen: XY };
+
+/** In the photo, they're as far along as on the floor. */
+function cornersBetween(from: Stop, corners: XY[], to: Stop): Stop[] {
+  const way = [from.at, ...corners, to.at];
+  return corners.map((at, i) => ({ at, seen: mix(from.seen, to.seen, lengthOf(way.slice(0, i + 2)) / lengthOf(way)) }));
 }
 
 function placeOf(id: string, { hallways }: Floor): XY {

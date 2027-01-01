@@ -256,7 +256,7 @@ function prepare({ floor, photo, size, light, wave, look }: Play) {
       };
       if (moment.drawn > 0) {
         floor.doors.forEach(({ at }, i) => dot(slide(seen.doors[i], at), look.found, 3.5 * one, moment.drawn));
-        floor.exits.forEach(({ at, isWayOut }, i) => dot(slide(seen.exits[i], at), isWayOut ? look.wayOut : look.found, (isWayOut ? 7 : 3.5) * one, moment.drawn));
+        floor.exits.forEach(({ place, isWayOut }, i) => dot(slide(seen.exits[i], place), isWayOut ? look.wayOut : look.found, (isWayOut ? 7 : 3.5) * one, moment.drawn));
       }
       if (moment.you > 0 && floor.start && seen.start) dot(slide(seen.start, floor.start), look.you, Math.max(0.9, LEAST.you * one), moment.you);
     },

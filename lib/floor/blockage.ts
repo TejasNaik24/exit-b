@@ -19,7 +19,7 @@ export function placeBlockage(a: Route, b: Route | null, floor: Floor): Blockage
   if (line && best) return { ...alongLine(line, best.along), along: best.along, onExit: false };
 
   const exit = floor.exits.find(({ id }) => id === a.destination.id)!;
-  return { at: exit.at, angle: exit.angle, along: line?.length ?? 0, onExit: true };
+  return { at: exit.at, angle: exit.angle, along: line?.door ?? 0, onExit: true };
 }
 
 type Spot = { along: number; room: number; toCorner: number };
@@ -29,10 +29,10 @@ function spotsOn(line: Line, other: Line | null, start: XY): Spot[] {
   const angles = line.points.slice(1).map((p, i) => Math.atan2(p.y - line.points[i].y, p.x - line.points[i].x));
   const bends = line.walked.filter((_, i) => i > 0 && i < angles.length && Math.abs(Math.sin(angles[i] - angles[i - 1])) > 0.02);
   const spots: Spot[] = [];
-  for (let along = line.room + TRY_EVERY; along < line.length; along += TRY_EVERY) {
+  for (let along = line.room + TRY_EVERY; along < line.door; along += TRY_EVERY) {
     const { at } = alongLine(line, along);
-    const room = Math.min(distance(at, start), 1.2 * (line.length - along), other ? toLine(at, other.points) : Infinity, ENOUGH_ROOM);
-    const toCorner = Math.min(line.length - along, along, ...bends.map((bend) => Math.abs(bend - along)));
+    const room = Math.min(distance(at, start), 1.2 * (line.door - along), other ? toLine(at, other.points) : Infinity, ENOUGH_ROOM);
+    const toCorner = Math.min(line.door - along, along, ...bends.map((bend) => Math.abs(bend - along)));
     if (room >= LEAST_ROOM && toCorner >= OFF_CORNER) spots.push({ along, room, toCorner });
   }
   return spots;

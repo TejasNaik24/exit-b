@@ -1,5 +1,6 @@
-import { distance, fromLine, mix } from "./geometry";
+import { distance, fromLine, type Hallway, mix } from "./geometry";
 import type { Floor, Wave, XY } from "./types";
+import { closestOn, lengthOf, partOf, wayThrough } from "./way";
 
 const BESIDE = 5; // Floor units. A door is never further than this from the middle of its hallway.
 
@@ -7,7 +8,7 @@ const BESIDE = 5; // Floor units. A door is never further than this from the mid
 export function spreadWave({ start, entry, hallways, exits }: Floor): Wave | null {
   if (!start || !entry) return null;
 
-  const places = new Map(hallways.flatMap(({ from, to, a, b }): [string, XY][] => [[from, a], [to, b]]));
+  const through = (hallway: Hallway) => wayThrough(hallway, exits);
   const reached = new Map<string, number>();
   const done = new Set<string>();
   const reach = (id: string, at: number) => {
@@ -15,9 +16,13 @@ export function spreadWave({ start, entry, hallways, exits }: Floor): Wave | nul
   };
   // You can be in the middle of a hallway, or where several meet.
   const room = distance(start, entry);
-  const own = hallways.filter(({ a, b }) => distance(a, entry) + distance(entry, b) - distance(a, b) < 1e-6);
-  for (const { from, to } of own) {
-    for (const id of [from, to]) reach(id, room + distance(entry, places.get(id)!));
+  const own = new Map(hallways.flatMap((hallway): [Hallway, number][] => {
+    const { along, away } = closestOn(through(hallway), entry);
+    return away < 1e-6 ? [[hallway, along]] : [];
+  }));
+  for (const [hallway, along] of own) {
+    reach(hallway.from, room + along);
+    reach(hallway.to, room + lengthOf(through(hallway)) - along);
   }
   const isExit = new Set(exits.filter(({ kind }) => kind === "exit").map(({ id }) => id));
   for (;;) {
@@ -27,39 +32,45 @@ export function spreadWave({ start, entry, hallways, exits }: Floor): Wave | nul
     done.add(id);
     // An exit is where a walk ends, not something to walk through.
     if (isExit.has(id)) continue;
-    for (const { from, to, a, b } of hallways) {
-      if (from === id) reach(to, at + distance(a, b));
-      if (to === id) reach(from, at + distance(a, b));
+    for (const hallway of hallways) {
+      if (hallway.from === id) reach(hallway.to, at + lengthOf(through(hallway)));
+      if (hallway.to === id) reach(hallway.from, at + lengthOf(through(hallway)));
     }
   }
 
   const pieces: Wave["hallways"] = [];
-  const add = (a: XY, atA: number, b: XY, atB: number) => {
+  const add = (way: XY[], atA: number, atB: number) => {
     // Coming from both ends, the wave meets itself on the way.
-    const length = distance(a, b);
-    const share = length === 0 ? 1 : (atB + length - atA) / (2 * length);
-    const middle = mix(a, b, Math.min(1, Math.max(0, share)));
-    for (const [end, at] of [[a, atA], [b, atB]] as const) {
-      const far = distance(end, middle);
-      if (far > 1e-6) pieces.push({ a: end, b: middle, atA: at, atB: at + far });
-    }
+    const length = lengthOf(way);
+    const meets = Math.min(length, Math.max(0, (atB + length - atA) / 2));
+    let done = 0;
+    way.slice(1).forEach((b, i) => {
+      const size = distance(way[i], b);
+      const from = Math.min(size, Math.max(0, meets - done));
+      const middle = mix(way[i], b, size === 0 ? 0 : from / size);
+      if (from > 1e-6) pieces.push({ a: way[i], b: middle, atA: atA + done, atB: atA + done + from });
+      if (size - from > 1e-6) pieces.push({ a: b, b: middle, atA: atB + length - done - size, atB: atB + length - done - from });
+      done += size;
+    });
   };
   for (const hallway of hallways) {
     const [atA, atB] = [reached.get(hallway.from), reached.get(hallway.to)];
     if (atA === undefined || atB === undefined) continue;
-    if (own.includes(hallway)) {
-      add(entry, room, hallway.a, atA);
-      add(entry, room, hallway.b, atB);
-    } else add(hallway.a, atA, hallway.b, atB);
+    const [way, along] = [through(hallway), own.get(hallway)];
+    if (along === undefined) add(way, atA, atB);
+    else {
+      add(partOf(way, along, 0), room, atA);
+      add(partOf(way, along, lengthOf(way)), room, atB);
+    }
   }
 
-  const toExit = exits.flatMap(({ id, at }): [string, number][] => {
+  const toExit = exits.flatMap(({ id, place }): [string, number][] => {
     if (reached.get(id) === undefined) return [];
-    const last = hallways.filter(({ from, to }) => from === id || to === id);
-    const ways = last.map(({ from, a, b, ...hallway }) => {
-      if (own.some((one) => one.from === from && one.to === hallway.to)) return room + distance(entry, at);
-      const other = from === id ? { id: hallway.to, at: b } : { id: from, at: a };
-      return (reached.get(other.id) ?? Infinity) + distance(other.at, at);
+    const ways = hallways.filter(({ from, to }) => from === id || to === id).map((hallway) => {
+      const [other, there] = hallway.from === id ? [hallway.to, through(hallway).reverse()] : [hallway.from, through(hallway)];
+      const way = [...there.slice(0, -1), place];
+      if (own.has(hallway)) return room + lengthOf(way) - closestOn(way, entry).along;
+      return (reached.get(other) ?? Infinity) + lengthOf(way);
     });
     return [[id, Math.min(...ways)]];
   });

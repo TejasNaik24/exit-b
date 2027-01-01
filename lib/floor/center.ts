@@ -18,15 +18,18 @@ type Move = { by: number; room: number };
 /** The walls on both sides of one place, as distances from the line. Infinite where there is none. */
 type Between = [low: number, high: number];
 
-/** `places` are tidy already: a hallway that is level or upright is exactly so. `room` is half a hallway. */
-export function center(places: Places, hallways: Pair[], walls: Wall[], room: number): Map<string, XY> {
-  const ys = slide("y", "x", places, hallways, walls, room);
-  const xs = slide("x", "y", places, hallways, walls, room);
+/**
+ * `places` are tidy already: a hallway that is level or upright is exactly so. `room` is half a hallway.
+ * If a hallway leads through a door, `door` says where its middle is.
+ */
+export function center(places: Places, hallways: Pair[], walls: Wall[], room: number, door: (hallway: Pair) => XY | null = () => null): Map<string, XY> {
+  const ys = slide("y", "x", places, hallways, walls, room, door);
+  const xs = slide("x", "y", places, hallways, walls, room, door);
   return new Map([...places].map(([id, { x, y }]) => [id, { x: x + (xs.get(id) ?? 0), y: y + (ys.get(id) ?? 0) }]));
 }
 
 /** How far each place moves along one axis. */
-function slide(axis: keyof XY, other: keyof XY, places: Places, hallways: Pair[], walls: Wall[], room: number) {
+function slide(axis: keyof XY, other: keyof XY, places: Places, hallways: Pair[], walls: Wall[], room: number, door: (hallway: Pair) => XY | null) {
   const straight = hallways.filter(([from, to]) => places.get(from)![axis] === places.get(to)![axis]);
   const moves = new Map<string, number>();
   const move = (ids: Iterable<string>, by: number) => [...ids].forEach((id) => moves.set(id, by));
@@ -45,7 +48,15 @@ function slide(axis: keyof XY, other: keyof XY, places: Places, hallways: Pair[]
     // Hallways in one line move together, so they stay straight.
     const line = joinedTo(first, straight);
     const own = straight.filter(([from]) => line.has(from));
-    const whole = mostRoom(own.flatMap((pair) => beside(pair)), room);
+    const between = own.flatMap((pair) => beside(pair));
+    // A way through a door goes through its middle, even if there's more room on one side of it.
+    const [through] = own.flatMap((pair) => door(pair) ?? []);
+    const toMiddle = through ? through[axis] - places.get(first)![axis] : Infinity;
+    if (Math.abs(toMiddle) <= FURTHEST && roomAfter(toMiddle, between, room) >= ENOUGH) {
+      move(line, toMiddle);
+      continue;
+    }
+    const whole = mostRoom(between, room);
     move(line, whole.by);
     if (whole.room >= ENOUGH) continue;
 
@@ -91,12 +102,17 @@ function wallsAt(walls: Wall[], line: number, place: number, room: number, axis:
   return nearest <= 0 ? [nearest, Infinity] : [-Infinity, nearest];
 }
 
+/** How far away the walls are after this move, on the side where they are closest. More than `room` doesn't count. */
+const roomAfter = (by: number, between: Between[], room: number) => Math.min(room, ...between.map(([low, high]) => Math.min(by - low, high - by)));
+
 /** The smallest move after which the walls are `room` away on both sides, or as far as it gets. */
 function mostRoom(between: Between[], room: number): Move {
-  const roomAt = (by: number) => Math.min(room, ...between.map(([low, high]) => Math.min(by - low, high - by)));
-  let best: Move = { by: 0, room: roomAt(0) };
+  let best: Move = { by: 0, room: roomAfter(0, between, room) };
   for (let by = STEP; by <= FURTHEST + 1e-9; by += STEP) {
-    for (const one of [by, -by]) if (roomAt(one) > best.room + 1e-9) best = { by: one, room: roomAt(one) };
+    for (const one of [by, -by]) {
+      const after = roomAfter(one, between, room);
+      if (after > best.room + 1e-9) best = { by: one, room: after };
+    }
   }
   return best;
 }

@@ -61,6 +61,15 @@ describe("findWalls", () => {
     expect(findWalls(narrow, [corridor], 6)).toHaveLength(2);
   });
 
+  // Seen on the hotel and the apartments: the way to the stairs turns before their door, and runs right over its wall.
+  test("keeps the walls where a way to the stairs cuts a corner", () => {
+    const stairs = { ...hallway(880, 300, 940, 200), leadsOut: [false, true] as [boolean, boolean] };
+    expect(ends(findWalls(walls, [corridor, stairs], 20))).toEqual(ends(walls));
+    // Any other hallway can lead at a slant too, and then nothing stands in it.
+    const slanted = { ...stairs, leadsOut: [false, false] as [boolean, boolean] };
+    expect(ends(findWalls(walls, [corridor, slanted], 20))).not.toEqual(ends(walls));
+  });
+
   test("drops what doesn't hold together with a wall at a hallway", () => {
     const legend = [bar(100, 500, 400, 500), bar(100, 600, 400, 600), bar(100, 500, 100, 600), bar(400, 500, 400, 600)];
     expect(ends(findWalls([...walls, ...legend], [corridor], 20))).toEqual(ends(walls));

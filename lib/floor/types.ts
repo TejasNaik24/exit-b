@@ -54,7 +54,12 @@ export type Picture = {
 export type FloorExit = {
   id: string;
   kind: NodeKind;
+  /** Its door. */
   at: XY;
+  /** Where the way ends: at the stairs behind the door. For every other exit, that's the door itself. */
+  place: XY;
+  /** Where someone turns between the last hallway and `place`. Almost always nowhere. */
+  corners: XY[];
   /** The direction someone walks out, in radians. 0 is to the right, a quarter turn is down. */
   angle: number;
   /** How wide the opening in the wall is. */
@@ -94,13 +99,15 @@ export type Floor = {
 
 /** A way out as it is drawn on the floor. */
 export type Line = {
-  /** From where you stand to the door of the exit, with rounded corners. */
+  /** From where you stand to where the way ends, with rounded corners. */
   points: XY[];
   /** The same points where Gemini saw them. */
   seen: XY[];
   /** How far you have walked at each point. Counted along the middle of the hallway, so a rounded corner saves nothing. */
   walked: number[];
   length: number;
+  /** How far the exit's door is. The same as `length`, unless there are stairs behind it. */
+  door: number;
   /** The first part, from a room to the hallway. 0 if you stand in a hallway. */
   room: number;
   /** Which part each step of the route covers, as distances walked. */

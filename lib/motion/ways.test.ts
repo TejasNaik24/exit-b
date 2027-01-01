@@ -7,6 +7,8 @@ import { reading } from "../sign/fixtures/readings";
 import { type Route, START_ID } from "../sign/route";
 import { type Plan, planOf } from "./ways";
 
+const HALF_A_DOOR = 0.7; // Floor units.
+
 /** Compares the words with the doors beside one step on the floor itself. A door right at a corner may count or not. */
 function expectSameDoors({ floor }: Plan, route: Route, step: number) {
   const places = new Map(floor.hallways.flatMap(({ from, to, a, b }) => [[from, a], [to, b]] as const));
@@ -22,7 +24,7 @@ function expectSameDoors({ floor }: Plan, route: Route, step: number) {
       const isBesideHallway = Math.abs(Math.cos(angle) * ahead.y - Math.sin(angle) * ahead.x) < 0.5; // Not in the wall at its end.
       if (!isBesideHallway || Math.abs(right) >= 1.6 * floor.halfWidth) continue;
       const side = right > 0 ? "right" : "left";
-      if ((i === first && Math.abs(along) <= 0.3) || (i === last - 1 && Math.abs(along - length) <= 0.3)) atCorner[side]++;
+      if ((i === first && Math.abs(along) <= HALF_A_DOOR) || (i === last - 1 && Math.abs(along - length) <= HALF_A_DOOR)) atCorner[side]++;
       else if (along > 0 && along <= length) sure[side]++;
     }
   }
@@ -55,6 +57,24 @@ describe("the words and the floor", () => {
         if (doors && turn !== "arrive") expectSameDoors(plan, way, i);
       });
     }
+  });
+
+  // Door 336 is right at the corner. If it's unclear whether you pass it, the whole step says nothing about doors.
+  test("say what someone really passes on the samples", () => {
+    const words = (name: string) => {
+      const { a, b } = planOf(SAMPLE_INPUTS.find((one) => one.name === `sample/${name}`)!).ways;
+      return [a!, b!].map(({ steps }) => steps.map(({ text }) => text));
+    };
+    const stairs = "You're at the exit. Take the stairs.";
+    expect(words("hotel")).toEqual([
+      ["Go left. Pass 6 doors on your left and 8 doors on your right.", stairs],
+      ["Go right. Pass 2 doors on your left.", "Turn right. Pass 5 doors on your left and 2 doors on your right.", "Turn right.", stairs],
+    ]);
+    expect(words("apartments")).toEqual([
+      ["Go left.", "Turn right.", "You're at the exit, Stair 2. Take the stairs."],
+      ["Go right.", "Turn around. Take the hallway next to this one.", "You're at the exit, Stair 1. Take the stairs."],
+    ]);
+    expect(words("office")).toEqual([["Go right.", "Turn right.", "You're at the exit."], ["Go left.", "Turn left.", "You're at the exit."]]);
   });
 
   // On sign 08, the last door leads into the stairwell. You go through it, not past it.

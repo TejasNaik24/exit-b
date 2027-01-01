@@ -38,6 +38,8 @@ const FRAME_STRETCH = 330; // Without any other wall touching it.
 const FRAME_AWAY = 200; // From every hallway, somewhere along that stretch.
 const TOUCHING = 12;
 
+const SLANTED = 12; // Degrees.
+
 // Walls of the building hold together, and some of them stand at a hallway. A legend doesn't.
 const ISLAND_GAP = 8;
 const NEAR_HALLWAY = 50;
@@ -173,8 +175,13 @@ function joinDoubles(bars: Bar[], hallways: Hallway[]): Bar[] {
 
 /** What is left of the bars when nothing may be closer to the middle of a hallway than `clearance`. */
 function clearHallways(bars: Bar[], hallways: Hallway[], clearance: number): Bar[] {
-  return bars.flatMap((bar) => keepWhere(bar, (p) => distanceToHallways(p, hallways) >= clearance));
+  const clear = hallways.filter((hallway) => !cutsCorner(hallway));
+  return bars.flatMap((bar) => keepWhere(bar, (p) => distanceToHallways(p, clear) >= clearance));
 }
+
+/** Gemini's way to the stairs often turns before their door and runs over its wall, because walls are level or upright here. */
+const cutsCorner = ({ angle, leadsOut }: Hallway) =>
+  leadsOut.some(Boolean) && Math.min(degreesApart(angle, 0), degreesApart(angle, Math.PI / 2)) > SLANTED;
 
 /** The parts of a bar where `isKept` is true. */
 function keepWhere(bar: Bar, isKept: (p: XY) => boolean): Bar[] {
