@@ -31,8 +31,9 @@ export const swingOut = ({ at, angle, width }: Pick<FloorExit, "at" | "angle" | 
 function swing(at: XY, closed: number, open: number, width: number): Swing {
   const from = (p: XY, angle: number, far: number): XY => ({ x: p.x + Math.cos(angle) * far, y: p.y + Math.sin(angle) * far });
   const hinge = from(at, closed, -width / 2);
+  const sweep = Math.sin(open - closed) * (Math.PI / 2); // The short way around. The two are always at a right angle.
   return {
     leaf: [hinge, from(hinge, open, width)],
-    arc: Array.from({ length: STEPS + 1 }, (_, i) => from(hinge, closed + ((open - closed) * i) / STEPS, width)),
+    arc: Array.from({ length: STEPS + 1 }, (_, i) => from(hinge, closed + (sweep * i) / STEPS, width)),
   };
 }

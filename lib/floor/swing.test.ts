@@ -28,6 +28,15 @@ describe("how a plan draws an open door", () => {
     expect(leaf.map(round)).toEqual([{ x: 11, y: 5 }, { x: 11, y: 3 }]);
     expect([round(arc[0]), round(arc.at(-1)!)]).toEqual([{ x: 9, y: 5 }, { x: 11, y: 3 }]);
   });
+  it("never swings through the hallway, whichever side it hangs on", () => {
+    const wallAt = (x: number) => ({ a: { x, y: 5 }, b: { x, y: -5 } });
+    for (const walls of [[], [wallAt(11.5)]]) {
+      const { arc } = swingOf(door, walls);
+      for (const { y } of arc) expect(y).toBeLessThanOrEqual(5.001);
+      const length = arc.slice(1).reduce((sum, point, i) => sum + distance(point, arc[i]), 0);
+      expect(length).toBeCloseTo(Math.PI, 1); // A quarter of a circle with a radius of 2.
+    }
+  });
   it("opens an exit to the outside, hinged on the right", () => {
     // You walk out to the left. So your right hand is at the top.
     const { leaf, arc } = swingOut({ at: { x: 0, y: 5 }, angle: Math.PI, width: 2 });
