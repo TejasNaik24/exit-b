@@ -1,6 +1,7 @@
 import type { Camera, Size } from "../floor/types";
 import { type Clock, createClock } from "../motion/clock";
 import { createFlat } from "./flat";
+import { createPace } from "./pace";
 import { pixelsFor } from "./pixels";
 import { probe } from "./probe";
 import type { createStage, Play, Shot, Stage } from "./stage";
@@ -22,7 +23,7 @@ export type Theater = {
   open(host: HTMLElement): () => void;
   /** Takes the stage. `wake` asks for a new picture, `leave` gives the stage back. */
   perform(act: Act): { wake(): void; leave(): void };
-  /** flat: there's no 3D. This browser can't, the address says ?3d=off, or it didn't come. Then the floor is a plan, seen from above. */
+  /** flat: there's no 3D. This browser can't, it's too slow, the address says ?3d=off, or it didn't come. Then the floor is a plan, seen from above. */
   state(): "waiting" | "ready" | "flat";
   subscribe(listener: () => void): () => void;
 };
@@ -30,6 +31,8 @@ export type Theater = {
 const PATIENCE = 10_000; // ms. By then the page goes on, with 3D or without.
 const AGAIN = 1500; // ms before the second and last try.
 const GONE = 3000; // ms. The chip mostly comes back in one second. After this we stop waiting for it.
+const SLOW = 40; // ms for one picture. Then it gets fewer pixels.
+const TOO_SLOW = 60; // ms for one with few pixels. Then it's a plan.
 
 /** For tests: where the stages come from, and whether this browser can draw in 3D. */
 type Parts = { loadStage?: () => Promise<{ createStage: typeof createStage }>; createFlat?: (host: HTMLElement) => Stage; canDraw?: () => boolean };
@@ -42,6 +45,8 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
   let stage: Stage | null = null;
   let clock: Clock | null = null;
   let screen: Size = { width: 1, height: 1 };
+  let judge: ((took: number) => void) | null = null;
+  const pace = createPace();
 
   const become = (next: typeof state) => {
     if (next === state) return;
@@ -54,6 +59,8 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
     const shot = act.direct(now, passed, screen);
     if (!shot) return false;
     act.drawn(stage.show(shot), shot, screen);
+    const took = pace(now, shot.again);
+    if (took !== null) judge?.(took);
     return shot.again;
   }
 
@@ -84,10 +91,11 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
       look();
 
       let exact: Size | null = null;
+      let isSaving = false; // Fewer pixels, because this computer is slow.
       const measure = () => {
         const { width, height } = host.getBoundingClientRect();
         screen = { width: Math.max(1, width), height: Math.max(1, height) };
-        stage?.resize(screen, pixelsFor(screen, devicePixelRatio, exact));
+        stage?.resize(screen, isSaving ? pixelsFor(screen, Math.min(1, devicePixelRatio), null) : pixelsFor(screen, devicePixelRatio, exact));
         // A new size empties the picture, so it has to be drawn again before anyone sees that.
         if (draw(performance.now(), 0)) ticking.wake();
       };
@@ -126,12 +134,21 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
       /** From now on it stays a plan, even if 3D comes later. Nothing should change under people's hands. */
       function goFlat() {
         if (isDone()) return;
-        stage?.dispose();
+        clearTimeout(missing);
+        const old = stage;
         stage = createPlan(host);
+        isLoaded = false;
         measure();
         become("flat");
-        void load();
+        void load().then(() => old?.dispose()); // So there's always something to see.
       }
+      judge = (took) => {
+        if (state !== "ready") return;
+        if (took > SLOW && !isSaving && devicePixelRatio > 1) {
+          isSaving = true;
+          measure();
+        } else if (took > TOO_SLOW) goFlat();
+      };
       /** Puts up a new stage. If the file doesn't come or the browser has no picture for us, it tries once more. */
       async function build(isLast = false): Promise<void> {
         stage?.dispose();
@@ -170,6 +187,7 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
         clearTimeout(missing);
         sizes.disconnect();
         ticking.stop();
+        judge = null;
         stage?.dispose();
         stage = null;
         isLoaded = false;

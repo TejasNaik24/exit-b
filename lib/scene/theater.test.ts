@@ -164,3 +164,71 @@ describe("when the graphics chip goes away", () => {
     expect(flat.load).toHaveBeenCalledWith(play);
   });
 });
+
+describe("on a slow computer", () => {
+  /** Something moves all the time, and every picture takes `gap` ms. */
+  async function move(gap: (picture: number) => number, { again = true, sharpness = 2 } = {}) {
+    let pictures = 0;
+    vi.stubGlobal("devicePixelRatio", sharpness);
+    vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => setTimeout(() => run(performance.now()), gap(pictures++)));
+    const theater = createTheater({ loadStage: async () => file, createFlat, canDraw: () => true });
+    const states: string[] = [];
+    theater.subscribe(() => states.push(theater.state()));
+    theater.open(host);
+    const { wake } = theater.perform({ play, direct: () => ({ ...shot, again }), drawn() {} });
+    await later(300);
+    return { states, wake };
+  }
+  const pixels = () => stages[0].resize.mock.lastCall![1];
+
+  test("draws fewer pixels first", async () => {
+    const { states } = await move(() => 50);
+    expect(pixels()).toEqual({ width: 1600, height: 1200 });
+    await later(10_000);
+    expect(pixels()).toEqual({ width: 800, height: 600 });
+    expect(states).toEqual(["ready"]);
+  });
+
+  test("goes on in 2D if that isn't enough", async () => {
+    const { states } = await move(() => 90);
+    await later(3500);
+    expect(states).toEqual(["ready"]);
+    await later(3500);
+    expect(states).toEqual(["ready", "flat"]);
+    expect(flat.load).toHaveBeenCalledWith(play);
+    expect(stages[0].dispose).toHaveBeenCalledTimes(1);
+    await later(20_000);
+    expect(flat.show.mock.calls.length).toBeGreaterThan(100);
+    expect([createFlat.mock.calls.length, stages.length]).toEqual([1, 1]);
+  });
+
+  test("decides within seconds, even if it gets only three pictures a second", async () => {
+    const { states } = await move(() => 333);
+    await later(7500);
+    expect(states).toEqual(["ready", "flat"]);
+  });
+
+  test("doesn't try fewer pixels where there are no more to lose", async () => {
+    const { states } = await move(() => 90, { sharpness: 1 });
+    await later(3500);
+    expect(states).toEqual(["ready", "flat"]);
+  });
+
+  test("stays as it is if only a few pictures take long", async () => {
+    const { states } = await move((picture) => (picture % 5 === 0 ? 400 : 16));
+    await later(20_000);
+    expect(pixels()).toEqual({ width: 1600, height: 1200 });
+    expect(states).toEqual(["ready"]);
+  });
+
+  test("doesn't mistake standing still for being slow", async () => {
+    const { states, wake } = await move(() => 16, { again: false });
+    for (let i = 0; i < 100; i++) {
+      wake();
+      await later(150);
+    }
+    expect(stages[0].show.mock.calls.length).toBeGreaterThan(90);
+    expect(pixels()).toEqual({ width: 1600, height: 1200 });
+    expect(states).toEqual(["ready"]);
+  });
+});
