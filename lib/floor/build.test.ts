@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
+import { readPhoto } from "../photo/read";
+import { sample } from "../photo/testing";
 import { reading } from "../sign/fixtures/readings";
 import { findRoute } from "../sign/route";
 import { buildFloor } from "./build";
 import { distance, fromLine } from "./geometry";
 import { move, straighten, toPixels } from "./straighten";
-import { INPUTS, isClear, signWith, SIZE } from "./testing";
+import { HOTEL_DOORS, inHotel, INPUTS, isClear, signWith, SIZE } from "./testing";
 import type { Floor, Wall, XY } from "./types";
 
 const floors = INPUTS.map((one) => ({ ...one, floor: buildFloor(one.sign, one.size, one.picture) }));
@@ -209,10 +211,19 @@ describe("printed walls", () => {
     expect(total(picture!.walls!) - total(floor.walls)).toBeLessThan(openings + 0.01 * total(picture!.walls!));
   });
 
-  test("at least 20 of the hotel's 26 doors are where the sign has them", () => {
-    const { floor, picture } = floorOf("sample/hotel");
-    expect(floor.doors).toHaveLength(26);
-    expect(floor.doors.filter((door) => isOpen(picture!.walls!, door)).length).toBeGreaterThanOrEqual(20);
+  // Gemini saw some of them up to 6 units away, and door 336 past the end of the hallway.
+  test("every door of the hotel stands in its own gap, whichever reading it comes from", async () => {
+    const { pixels, photo } = await sample("hotel");
+    const other = reading("first/01");
+    for (const { sign, size, picture } of [floorOf("sample/hotel"), { sign: other.sign, size: photo, picture: readPhoto(pixels, photo, other.sign) }]) {
+      const floor = buildFloor(sign, size, picture);
+      expect(floor.doors).toHaveLength(26);
+      const wrong = floor.doors.flatMap(({ at }, i) => {
+        const label = sign.doors[i].label!;
+        return distance(at, inHotel(HOTEL_DOORS[label], floor, size)) > 1.2 ? [label] : [];
+      });
+      expect(wrong).toEqual([]);
+    }
   });
 
   test.each(samples)("$name: the building holds every hallway, and reaches past every exit", ({ floor }) => {

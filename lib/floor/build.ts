@@ -35,7 +35,12 @@ export function buildFloor(sign: Sign, photo: Size, picture: Picture | null): Fl
   const seenDoors = sign.doors.map(({ point }) => onFloor(point));
   const spots = hallways.length === 0 ? [] : sign.doors.map(({ edge }, i): Spot => {
     const isOwn = ({ from, to }: Hallway) => edge !== null && edge.includes(from) && edge.includes(to);
-    return spotAt(seenDoors[i], seen, seen.some(isOwn) ? isOwn : undefined);
+    const spot = spotAt(seenDoors[i], seen, seen.some(isOwn) ? isOwn : undefined);
+    if (spot.past === 0) return spot;
+    // Past the end of its hallway, it may be beside the next one.
+    const end = seen[spot.hallway][spot.past > 0 ? "to" : "from"];
+    const next = spotAt(seenDoors[i], seen, ({ from, to }) => from === end || to === end);
+    return next.past === 0 ? next : spot;
   });
   const halfWidth = picture?.halfWidth ?? halfWidthFromDoors(spots) ?? USUAL_HALF_WIDTH;
 

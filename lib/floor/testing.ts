@@ -3,7 +3,8 @@ import { SAMPLES } from "../samples";
 import { ALL } from "../sign/fixtures/readings";
 import type { Sign } from "../sign/schema";
 import { boxAlong, cut, distance } from "./geometry";
-import type { Picture, Size, Wall, XY } from "./types";
+import { move } from "./straighten";
+import type { Picture, Size, Straight, Wall, XY } from "./types";
 
 // Helpers for the tests in this folder.
 
@@ -64,3 +65,40 @@ export function gapBetween(p: XY[], q: XY[]) {
     }));
   return Math.min(...p.map((point) => toLine(point, q)), ...q.map((point) => toLine(point, p)));
 }
+
+/**
+ * The doors on the hotel's sign, measured by hand: the middle of each gap in the wall,
+ * in thousandths of the photo from the left and from the top.
+ */
+export const HOTEL_DOORS: Record<string, [number, number]> = {
+  302: [322, 440],
+  304: [340, 438],
+  306: [383, 434],
+  308: [449, 431],
+  310: [467, 429],
+  312: [510, 427],
+  314: [577, 425],
+  316: [595, 422],
+  318: [662, 419],
+  320: [680, 417],
+  301: [325, 489],
+  303: [342, 488],
+  305: [384, 486],
+  307: [451, 483],
+  309: [468, 481],
+  311: [535, 477],
+  322: [751, 298],
+  324: [750, 376],
+  326: [749, 422],
+  328: [745, 566],
+  330: [743, 624],
+  332: [737, 757],
+  334: [735, 796],
+  336: [733, 862],
+  333: [711, 752],
+  335: [709, 831],
+};
+
+/** A place of the hotel's photo on its floor. */
+export const inHotel = ([x, y]: [number, number], { straight }: { straight: Straight }, size: Size): XY =>
+  move(straight.toFloor, { x: (x / 1000) * size.width, y: (y / 1000) * size.height });

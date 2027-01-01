@@ -5,7 +5,7 @@ import type { FloorDoor, Wall, XY } from "./types";
 // to a gap near it, in the same order. Where there is no gap, the wall gets a new one.
 
 // Floor units.
-const FURTHEST_GAP = 5;
+const FURTHEST_GAP = 8; // Less far leaves more doors in the wrong place, because Gemini is often off by as much for a whole row.
 const GAP = { narrowest: 0.5, widest: 4 };
 const DOOR = { narrowest: 0.7, widest: 1.6 };
 const SAME_ROW = 0.6; // Pieces of one wall line up this well.
@@ -59,6 +59,8 @@ export const opening = (at: XY, out: number, width: number): Box => ({
 /** Puts every door into the wall beside its hallway, or past its end. */
 export function placeDoors(spots: Spot[], hallways: Hallway[], walls: Wall[], halfWidth: number): FloorDoor[] {
   const usual = Math.min(DOOR.widest, Math.max(DOOR.narrowest, 0.9 * halfWidth));
+  /** Past the end of its hallway, but there's no wall it could be in. So it's beside a corner. */
+  const isInAir = new Set<Spot>();
   const doors = spots.map((spot): FloorDoor => {
     const { a, b } = hallways[spot.hallway];
     const forward = Math.atan2(b.y - a.y, b.x - a.x);
@@ -66,7 +68,9 @@ export function placeDoors(spots: Spot[], hallways: Hallway[], walls: Wall[], ha
     const out = isPastEnd ? (spot.past > 0 ? forward : forward + Math.PI) : forward + (Math.sign(spot.right) || 1) * (Math.PI / 2);
     const isFar = Math.hypot(spot.past, spot.right) > Math.max(2.5 * halfWidth, 4);
     const from = pointAt({ ...spot, past: 0, right: isPastEnd ? spot.right : 0 }, hallways);
-    const at = isFar ? pointAt(spot, hallways) : (firstWall(from, out, walls, 2.5 * halfWidth) ?? ahead(from, out, halfWidth));
+    const wall = firstWall(from, out, walls, 2.5 * halfWidth);
+    if (isPastEnd && !wall) isInAir.add(spot);
+    const at = isFar ? pointAt(spot, hallways) : (wall ?? ahead(from, out, halfWidth));
     return { at, angle: out + Math.PI / 2, width: usual, isPrinted: false };
   });
 
@@ -74,8 +78,8 @@ export function placeDoors(spots: Spot[], hallways: Hallway[], walls: Wall[], ha
     const length = distance(hallway.a, hallway.b);
     for (const side of [-1, 1] as const) {
       const own = spots
-        .map((spot, door) => ({ spot, door, along: spot.share * length }))
-        .filter(({ spot }) => spot.hallway === index && Math.abs(spot.past) <= Math.abs(spot.right) && (Math.sign(spot.right) || 1) === side)
+        .map((spot, door) => ({ spot, door, along: spot.share * length + spot.past }))
+        .filter(({ spot }) => spot.hallway === index && (Math.abs(spot.past) <= Math.abs(spot.right) || isInAir.has(spot)) && (Math.sign(spot.right) || 1) === side)
         .filter(({ spot }) => Math.abs(spot.right) <= Math.max(2.5 * halfWidth, 4))
         .sort((p, q) => p.along - q.along);
       if (own.length === 0) continue;
@@ -84,7 +88,8 @@ export function placeDoors(spots: Spot[], hallways: Hallway[], walls: Wall[], ha
         if (!gap) return;
         const along = inside(gap, own[i].along);
         const at = pointAt({ hallway: index, share: along / length, past: 0, right: side * gap.out }, hallways);
-        doors[own[i].door] = { ...doors[own[i].door], at, width: Math.min(DOOR.widest * 1.5, gap.to - gap.from), isPrinted: true };
+        const angle = Math.atan2(hallway.b.y - hallway.a.y, hallway.b.x - hallway.a.x) + (side * Math.PI) / 2 + Math.PI / 2;
+        doors[own[i].door] = { at, angle, width: Math.min(DOOR.widest * 1.5, gap.to - gap.from), isPrinted: true };
       });
     }
   });

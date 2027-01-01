@@ -7,10 +7,10 @@ import { reading } from "../sign/fixtures/readings";
 import { type Route, START_ID } from "../sign/route";
 import { type Plan, planOf } from "./ways";
 
-/** The doors beside one step, counted on the floor itself. */
-function doorsOnFloor({ floor }: Plan, route: Route, step: number) {
+/** Compares the words with the doors beside one step on the floor itself. A door right at a corner may count or not. */
+function expectSameDoors({ floor }: Plan, route: Route, step: number) {
   const places = new Map(floor.hallways.flatMap(({ from, to, a, b }) => [[from, a], [to, b]] as const));
-  const on = { left: 0, right: 0 };
+  const [sure, atCorner] = [{ left: 0, right: 0 }, { left: 0, right: 0 }];
   const [first, last] = route.steps[step].stretch!;
   for (let i = first; i < last; i++) {
     const [from, to] = [route.nodeIds[i], route.nodeIds[i + 1]].map((id) => (id === START_ID ? floor.start! : places.get(id)!));
@@ -20,10 +20,17 @@ function doorsOnFloor({ floor }: Plan, route: Route, step: number) {
       const [x, y] = [at.x - from.x, at.y - from.y];
       const [along, right] = [x * ahead.x + y * ahead.y, ahead.x * y - ahead.y * x];
       const isBesideHallway = Math.abs(Math.cos(angle) * ahead.y - Math.sin(angle) * ahead.x) < 0.5; // Not in the wall at its end.
-      if (isBesideHallway && along > 0.3 && along < length - 0.3 && Math.abs(right) < 1.6 * floor.halfWidth) on[right > 0 ? "right" : "left"]++;
+      if (!isBesideHallway || Math.abs(right) >= 1.6 * floor.halfWidth) continue;
+      const side = right > 0 ? "right" : "left";
+      if ((i === first && Math.abs(along) <= 0.3) || (i === last - 1 && Math.abs(along - length) <= 0.3)) atCorner[side]++;
+      else if (along > 0 && along <= length) sure[side]++;
     }
   }
-  return on;
+  const { doors, text } = route.steps[step];
+  for (const side of ["left", "right"] as const) {
+    expect(doors![side], `${text} (${side})`).toBeGreaterThanOrEqual(sure[side]);
+    expect(doors![side], `${text} (${side})`).toBeLessThanOrEqual(sure[side] + atCorner[side]);
+  }
 }
 
 describe("the words and the floor", () => {
@@ -36,7 +43,7 @@ describe("the words and the floor", () => {
     expect(plan.ways.a!.steps[0].passed.map(({ door }) => sign.doors[door].label)).toEqual(["318", "320"]);
     for (const way of [plan.ways.a!, plan.ways.b!]) {
       way.steps.forEach(({ doors, turn }, i) => {
-        if (doors && turn !== "arrive") expect(doorsOnFloor(plan, way, i), `${way.destination.id}, step ${i + 1}`).toEqual(doors);
+        if (doors && turn !== "arrive") expectSameDoors(plan, way, i);
       });
     }
   });
@@ -45,7 +52,7 @@ describe("the words and the floor", () => {
     const plan = planOf(input);
     for (const way of [plan.ways.a!, plan.ways.b!]) {
       way.steps.forEach(({ doors, turn }, i) => {
-        if (doors && turn !== "arrive") expect(doorsOnFloor(plan, way, i), `${way.destination.id}, step ${i + 1}`).toEqual(doors);
+        if (doors && turn !== "arrive") expectSameDoors(plan, way, i);
       });
     }
   });
