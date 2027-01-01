@@ -106,7 +106,7 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
       return between(fitCamera(corners, { ...from, zoom: 1 }, screen, box), fitCamera(edges, from, screen, free, { ...home, tilt: 0 }), moment.straight, screen);
     },
 
-    draw(pen: CanvasRenderingContext2D, { moment, step, flow = 0, dim = 0 }: Shot, { matrix, one }: Scale) {
+    draw(pen: CanvasRenderingContext2D, { moment, step, flow = 0, dim = 0, mark }: Shot, { matrix, one }: Scale) {
       pen.setTransform(...matrix);
       pen.lineJoin = "round";
       pen.imageSmoothingQuality = "high";
@@ -300,7 +300,8 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
         floor.doors.forEach(({ at }, i) => dot(slide(seen.doors[i], at), look.found, 3.5 * one, moment.drawn));
         floor.exits.forEach(({ place, isWayOut }, i) => dot(slide(seen.exits[i], place), isWayOut ? look.wayOut : look.found, (isWayOut ? 7 : 3.5) * one, moment.drawn));
       }
-      if (moment.you > 0 && floor.start && seen.start) dot(slide(seen.start, floor.start), look.you, Math.max(0.9, LEAST.you * one), moment.you);
+      const you = floor.start && seen.start ? slide(seen.start, floor.start) : mark;
+      if (moment.you > 0 && you) dot(you, look.you, Math.max(0.9, LEAST.you * one), moment.you);
     },
   };
 }

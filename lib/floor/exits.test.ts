@@ -24,6 +24,13 @@ describe("exitChoices", () => {
     expect(flags({ ...calm, isClosed: true })).toEqual([[true, true], [false, false]]); // For a moment, in the middle of the flip.
   });
 
+  test("calls each place what its sign on the floor says. You wait in a refuge area, so it's no exit", () => {
+    const refuge = planOf(INPUTS.find(({ name }) => name === "made-up/refuge")!);
+    const words = (noStairs: boolean) => exitChoices(refuge, { ...calm, noStairs }).map(({ words, note }) => [words, note]);
+    expect(words(false)).toEqual([["Exit A", "Stairs"], ["Exit B", "Stairs"]]);
+    expect(words(true)).toEqual([["Refuge area A", "Wait there for help"]]);
+  });
+
   test("leaves out what the map doesn't have", () => {
     expect(exitChoices(hotel, { ...calm, noStairs: true })).toEqual([]);
   });

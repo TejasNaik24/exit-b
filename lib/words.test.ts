@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import { planOf } from "./motion/ways";
 import type { ReadErrorCode } from "./reading/events";
 import type { Problem } from "./reading/session";
-import { SAVED } from "./sign/fixtures/readings";
-import { backAt, bigWords, blockWords, clock, countWords, floorName, leadsTo, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, whereAreYou } from "./words";
+import { ALL, SAVED } from "./sign/fixtures/readings";
+import { backAt, bigWords, blockWords, clock, countWords, doingWords, floorName, leadsTo, leadWords, moreWords, NOTICES, noWayOut, photoProblem, readingProblem, stairsWords, unsureWords, whereAreYou } from "./words";
 
 const CODES: ReadErrorCode[] = ["daily_limit", "busy", "region", "too_slow", "no_connection", "not_a_map", "unusable", "photo_too_big", "bad_photo", "server"];
 const PROBLEMS: Problem[] = ["heic", "cant_open", "too_small", "only_a_link", "still_reading"];
@@ -87,8 +87,47 @@ describe("the directions", () => {
     expect(leadsTo("A")).toBe("This way to Exit A.");
     expect(leadsTo("B")).toBe("Exit A is blocked. This way to Exit B.");
     expect(NOTICES.facing).toBe("Start facing the map on the wall."); // There's a second map on the screen.
-    expect([false, true].map(blockWords)).toEqual(["What if it’s blocked?", "Open Exit A again"]); // Not "Back to Exit A": that sounds like a direction.
+    expect([false, true].map((isBlocked) => blockWords(isBlocked))).toEqual(["What if it’s blocked?", "Open Exit A again"]); // Not "Back to Exit A": that sounds like a direction.
   });
+});
+
+describe("where the directions lead", () => {
+  const waysOf = (name: string, noStairs = false) => {
+    const { sign, size } = SAVED.find((one) => one.name.startsWith(name)) ?? ALL.find((one) => one.name.startsWith(name))!;
+    const { ways, stepFree } = planOf({ sign, size, picture: null });
+    return noStairs ? stepFree : ways;
+  };
+
+  test("is said before the steps, and after a blocked way also why", () => {
+    expect(leadWords(waysOf("second/01"), false)).toBe("This way to Exit A.");
+    expect(leadWords(waysOf("second/01"), true)).toBe("Exit A is blocked. This way to Exit B.");
+  });
+
+  test("isn't said where there's no way to go", () => {
+    expect(leadWords(waysOf("first/15"), false)).toBeNull(); // Already at the exit. The only step says so.
+    expect(leadWords(waysOf("first/15"), true)).toBe("Exit A is blocked. This way to Exit B.");
+    expect(leadWords(waysOf("first/11"), true)).toBeNull(); // There's only one exit.
+    expect(leadWords(waysOf("first/13"), false)).toBeNull(); // No dot yet.
+  });
+
+  test("never calls a refuge area an exit", () => {
+    expect(leadWords(waysOf("made-up/refuge", true), false)).toBe("This way to refuge area A.");
+    expect(blockWords(false, "Refuge area A")).toBe("What if it’s blocked?");
+    expect(blockWords(true, "Refuge area A")).toBe("Open refuge area A again");
+  });
+});
+
+test("above the photo it says what really happens right now", () => {
+  const live = { by: "live", step: "thinking", heading: null } as const;
+  expect(doingWords({ ...live, step: "sending" })).toBe("Sending the photo"); // Nobody is looking at it yet.
+  expect(doingWords(live)).toBe("Gemini is looking at the map");
+  expect(doingWords({ ...live, heading: "Counting the doors" })).toBe("Counting the doors");
+  expect(doingWords({ ...live, step: "finding", heading: "Counting the doors" })).toBe("Counting the doors");
+  for (const by of ["saved", "known"] as const) expect(doingWords({ by, step: "finding", heading: null })).toBe("Gemini read this map earlier"); // Now it isn't even asked.
+});
+
+test("what Gemini wasn't sure about is counted right", () => {
+  expect([1, 3].map(unsureWords)).toEqual(["1 thing Gemini wasn’t sure about", "3 things Gemini wasn’t sure about"]);
 });
 
 test("counts only say what's there, with the right ending", () => {

@@ -92,6 +92,29 @@ describe("with more than one floor on a page", () => {
     expect(next.drawn).toHaveBeenCalled();
   });
 
+  test("one that the page covers isn't drawn. When it can be seen again, it's drawn once", async () => {
+    const theater = createTheater({ loadStage: async () => file, createFlat, canDraw: () => true });
+    theater.open(host);
+    const drawn = vi.fn();
+    const { wake, cover, leave } = theater.perform({ play, direct: () => shot, drawn });
+    await later(200);
+    drawn.mockClear();
+    cover(true);
+    wake();
+    await later(200);
+    expect(drawn).not.toHaveBeenCalled();
+    cover(false);
+    await later(200);
+    expect(drawn).toHaveBeenCalledOnce();
+
+    cover(true);
+    leave();
+    const next = vi.fn();
+    theater.perform({ play, direct: () => shot, drawn: next }); // Nothing covers this one.
+    await later(200);
+    expect(next).toHaveBeenCalled();
+  });
+
   test("the last one that leaves takes its picture with it", async () => {
     const theater = createTheater({ loadStage: async () => file, createFlat, canDraw: () => true });
     theater.open(host);

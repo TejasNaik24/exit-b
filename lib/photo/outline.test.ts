@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { findOutline, isInside } from "./outline";
+import { isInside } from "../floor/geometry";
+import { findOutline } from "./outline";
 import { bar, hallway } from "./testing";
 
 // 10 pixels are one floor unit. The building is 800 x 400 with a hallway through its middle.

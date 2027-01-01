@@ -50,6 +50,8 @@ export type Shot = {
   /** How far the arrows on the line have moved, in floor units. */
   flow?: number;
   dim?: number;
+  /** Where someone might be, on a map that doesn't say it. The dot is there then. */
+  mark?: XY | null;
 };
 
 export type Stage = {
@@ -145,13 +147,13 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
       screen = size;
       renderer.setSize(pixels.width, pixels.height, false);
     },
-    show({ moment, view, home, free, photo, step, flow = 0, dim = 0 }) {
+    show({ moment, view, home, free, photo, step, flow = 0, dim = 0, mark = null }) {
       if (!set || isGone) return null;
       const turned = { ...view, turn: view.turn * moment.tilt, tilt: view.tilt * moment.tilt };
       // The photo is always there as a whole, even if you then stand close to the floor.
       const camera = between(fitCamera(set.photo, { ...turned, zoom: 1 }, screen, photo), fitCamera(set.edges, turned, screen, free, home), moment.straight, screen);
       aim(camera, set.region, set.highest);
-      set.pose(moment, screen, step ?? { from: 0, to: 0, amount: 0 }, flow, dim);
+      set.pose(moment, screen, step ?? { from: 0, to: 0, amount: 0 }, flow, dim, mark);
       renderer.clear();
       renderer.render(scene, eye);
       return camera;
@@ -239,7 +241,8 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
   const waves = (wave?.hallways ?? []).map(({ a, b, atA, atB }): Strip => ({ points: [a, b], walked: [atA, atB] }));
   // Below the line to the exit. Above it, the wave would hide the line until the very end.
   const runner = put(keep(bandGeometry(waves)), material(shaders.wave, { uColor: color(look.wayOut), uHalf: floor.halfWidth, uLeast: 0, uHeight: 0.08 }, { ...see, depthWrite: true, side: DoubleSide }), 4);
-  put(keep(dotGeometry(floor, seenAt, look)), material(shaders.dots, {}, { ...see, depthTest: false, side: DoubleSide }), 8);
+  const dots = keep(dotGeometry(floor, seenAt, look));
+  put(dots, material(shaders.dots, {}, { ...see, depthTest: false, side: DoubleSide }), 8);
 
   // The building.
   const walls = keep(wallGeometry(floor.walls, floor));
@@ -308,9 +311,14 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
     warmUp() {
       for (const name of ["uPhoto", "uPaper", "uEdge"]) renderer.initTexture(shared[name].value);
     },
-    pose(moment: Moment, screen: Size, step: { from: number; to: number; amount: number }, flow: number, dim: number) {
+    pose(moment: Moment, screen: Size, step: { from: number; to: number; amount: number }, flow: number, dim: number, mark: XY | null) {
+      if (!floor.start && mark) {
+        const { place } = dots.attributes as Record<string, InstancedBufferAttribute>;
+        place.setXYZW(place.count - 1, mark.x, mark.y, mark.x, mark.y);
+        place.needsUpdate = true;
+      }
       const values = {
-        uScreen: screen.height, uStraight: moment.straight, uWalls: moment.walls, uDrawn: moment.drawn, uYou: moment.you, uLift: moment.lift,
+        uScreen: screen.height, uStraight: moment.straight, uWalls: moment.walls, uDrawn: moment.drawn, uYou: floor.start || mark ? moment.you : 0, uLift: moment.lift,
         uClean: moment.straight, uTrim: moment.tilt, uDim: dim, uWave: moment.wave, uGlow: moment.glow, uFlow: flow,
       };
       for (const [name, value] of Object.entries(values)) shared[name].value = value;
@@ -489,12 +497,12 @@ function wallGeometry(walls: Wall[], { start, straight }: Floor) {
   });
 }
 
-/** You, and the doors and exits while they are still drawn on the photo. */
+/** The doors and exits while they are still drawn on the photo, and last you. That one is always there, because on some maps people say where they are. */
 function dotGeometry({ doors, exits, start, seen }: Floor, seenAt: (p: XY) => XY, look: Look) {
   const dots = [
     ...doors.map(({ at }, i) => ({ seen: seen.doors[i], at, tint: look.found, size: [0, 3.5], you: 0 })),
     ...exits.map(({ place: at, isWayOut }, i) => ({ seen: seen.exits[i], at, tint: isWayOut ? look.wayOut : look.found, size: [0, isWayOut ? 7 : 3.5], you: 0 })),
-    ...(start && seen.start ? [{ seen: seen.start, at: start, tint: look.you, size: [0.9, 8], you: 1 }] : []),
+    { seen: seen.start ?? { x: 0, y: 0 }, at: start ?? { x: 0, y: 0 }, tint: look.you, size: [0.9, 8], you: 1 },
   ];
   return instances(geometryOf({ position: [[-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3] }, [0, 2, 1, 1, 2, 3]), {
     place: [dots.flatMap(({ seen, at }) => [seenAt(seen), at].flatMap(({ x, y }) => [x, y])), 4],

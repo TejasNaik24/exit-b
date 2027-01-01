@@ -1,11 +1,11 @@
 import { describe, expect, test } from "vitest";
+import { isInside } from "../floor/geometry";
 import { move, straighten, toPixels } from "../floor/straighten";
 import type { Wall } from "../floor/types";
 import { reading } from "../sign/fixtures/readings";
 import { findBars } from "./bars";
 import { measureFit } from "./fit";
 import { level } from "./level";
-import { isInside } from "./outline";
 import { readPhoto } from "./read";
 import { drawSheet, hallwaysOn } from "./sheet";
 import { firstScore, hasResults, nearest, sample, type Photo } from "./testing";

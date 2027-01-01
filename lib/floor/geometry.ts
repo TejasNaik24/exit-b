@@ -6,6 +6,13 @@ export const distance = (p: XY, q: XY) => Math.hypot(p.x - q.x, p.y - q.y);
 
 export const mix = (p: XY, q: XY, share: number): XY => ({ x: p.x + (q.x - p.x) * share, y: p.y + (q.y - p.y) * share });
 
+export function isInside(shape: XY[], { x, y }: XY): boolean {
+  return shape.reduce((inside, p, i) => {
+    const q = shape[(i + 1) % shape.length];
+    return p.y > y !== q.y > y && x < p.x + ((y - p.y) / (q.y - p.y)) * (q.x - p.x) ? !inside : inside;
+  }, false);
+}
+
 /** Where `p` is for someone walking from `a` to `b`: how far along, and how far to their right. */
 export function fromLine(p: XY, { a, b }: Wall): { along: number; right: number } {
   const angle = Math.atan2(b.y - a.y, b.x - a.x);

@@ -1,13 +1,17 @@
 import { type Ref, useState } from "react";
+import { useAloud } from "@/components/Aloud";
 import { Floor } from "@/components/Floor";
 import { PhotoBox } from "@/components/PhotoBox";
 import { type SampleFloor, useSampleFloor } from "@/components/useSampleFloor";
 import { useStory } from "@/components/useStory";
+import { directionsAloud } from "@/lib/aloud";
+import type { Directions } from "@/lib/directions";
 import type { Says } from "@/lib/motion/ways";
 import { partsOf } from "@/lib/reading/found";
-import { findSample, type SampleId } from "@/lib/samples";
+import { findSample } from "@/lib/samples";
+import type { Answers } from "@/lib/samples.server";
 import { GREY } from "@/lib/scene/look";
-import { bigWords, blockWords, moreWords, noWayOut } from "@/lib/words";
+import { blockWords, noWayOut } from "@/lib/words";
 
 // One floor stays in view, and the texts scroll by next to it. The first four tell how it works. Then people try it out themselves.
 
@@ -16,25 +20,39 @@ const block = "grid min-h-screen content-center gap-3 p-6";
 const BLOCKED = 4;
 const NO_STAIRS = 5;
 
-/** `isOn`: nothing else needs the 3D picture now. */
-export function HowItWorks({ hotel, isOn, ref }: { hotel: SampleFloor | null; isOn: boolean; ref: Ref<HTMLElement> }) {
-  const { beat, found, text, follow } = useStory();
+const NO_STEP_FREE = noWayOut({ isBlocked: false, noStairs: true });
+
+type Props = {
+  hotel: SampleFloor | null;
+  answers: Record<"hotel" | "office", Answers>;
+  /** Nothing else needs the 3D picture now. */
+  isOn: boolean;
+  isCovered: boolean;
+  ref: Ref<HTMLElement>;
+};
+
+export function HowItWorks({ hotel, answers, isOn, isCovered, ref }: Props) {
+  const parts = hotel ? partsOf(hotel.plan.sign) : [];
+  const { beat, found, text, follow } = useStory(parts.length);
   const [photoAt, holdPhoto] = useState<Element | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [isPhoto, setIsPhoto] = useState(true);
   const [isBlocked, setIsBlocked] = useState(false);
   const [noStairs, setNoStairs] = useState(false);
-  const [chosen, setChosen] = useState<SampleId>("hotel");
+  const [chosen, setChosen] = useState<"hotel" | "office">("hotel");
+  /** The part someone has tried out last. Before that, a screen reader says nothing by itself. */
+  const [tried, setTried] = useState<number | null>(null);
   const [says, setSays] = useState<Says>({ isBlocked: false, noStairs: false, isClosed: false });
   const other = useSampleFloor("office");
 
   const { photo } = findSample("hotel")!;
-  const parts = hotel ? partsOf(hotel.plan.sign) : [];
   const isHotel = beat < NO_STAIRS || chosen === "hotel";
   const shown = isHotel ? hotel : other;
-  const ways = shown && (says.noStairs ? shown.plan.stepFree : shown.plan.ways);
-  const route = (says.isBlocked ? ways?.b : ways?.a) ?? null;
-  const directions = route ? route.steps.map(({ text }, i) => <p key={i}><b className="text-xl">{bigWords(text)}</b> {moreWords(text)}</p>) : <p className="text-xl">{noWayOut(says).title} {noWayOut(says).text}</p>;
+  // The words wait for the floor, so you first see why they change. Without a floor there's nothing to wait for.
+  const follows = (place: number) => beat === place && isReady && shown !== null;
+  const otherWay = answers.hotel[(follows(BLOCKED) ? says.isBlocked : isBlocked) ? "blocked" : "normal"];
+  const stepFree = answers[chosen][(follows(NO_STAIRS) ? says.noStairs : noStairs) ? "noStairs" : "normal"];
+  useAloud(tried === BLOCKED ? directionsAloud(otherWay, { isBlocked, noStairs: false }) : tried === NO_STAIRS ? directionsAloud(stepFree, { isBlocked: false, noStairs }) : "");
   return (
     <section ref={ref} className="relative grid grid-cols-[360px_1fr]">
       <div>
@@ -52,26 +70,26 @@ export function HowItWorks({ hotel, isOn, ref }: { hotel: SampleFloor | null; is
         </div>
         <div ref={text(3)} className={block}>
           <h3 className="text-3xl">You see the way out</h3>
-          {hotel?.plan.ways.a?.steps.map(({ text }, i) => <p key={i}>{bigWords(text)}. {moreWords(text)}</p>)}
+          <Way directions={answers.hotel.normal} />
         </div>
         <div ref={text(BLOCKED)} className={block}>
           <h2 className="text-3xl">Know two ways out</h2>
           <p>Smoke, a locked door, a crowd. Press the button, and Exit B takes you the other way.</p>
-          <button className={button} onClick={() => setIsBlocked(!isBlocked)}>{blockWords(isBlocked)}</button>
-          {directions}
+          <button className={button} onClick={() => { setIsBlocked(!isBlocked); setTried(BLOCKED); }}>{blockWords(isBlocked)}</button>
+          <Way directions={otherWay} />
         </div>
         <div ref={text(NO_STAIRS)} className={block}>
           <h2 className="text-3xl">Can’t take the stairs?</h2>
           <p>Switch on “No stairs.” The hotel has no way out like that, and Exit B says so. The office has one.</p>
-          <label><input type="checkbox" checked={noStairs} onChange={({ target }) => setNoStairs(target.checked)} /> No stairs</label>
-          {(["hotel", "office"] as const).map((id) => <button key={id} aria-pressed={chosen === id} className={`${button} aria-pressed:font-semibold`} onClick={() => setChosen(id)}>{findSample(id)!.name}</button>)}
-          {directions}
+          <label><input type="checkbox" role="switch" checked={noStairs} onChange={({ target }) => { setNoStairs(target.checked); setTried(NO_STAIRS); }} /> No stairs</label>
+          {(["hotel", "office"] as const).map((id) => <button key={id} aria-pressed={chosen === id} className={`${button} aria-pressed:font-semibold`} onClick={() => { setChosen(id); setTried(NO_STAIRS); }}>{findSample(id)!.name}</button>)}
+          <Way directions={stepFree} />
         </div>
         <div className="h-screen" />
       </div>
       <div className="sticky top-0 h-screen">
         {isHotel && (
-          <PhotoBox src={photo.src} size={photo} alt="The evacuation map of a hotel in Japan" parts={parts.slice(0, Math.round(found * parts.length))} lines={[]} isShown={isOn && isReady ? isPhoto : beat < 2} hold={holdPhoto} className="absolute inset-10 top-20">
+          <PhotoBox src={photo.src} size={photo} alt="The evacuation map of a hotel in Japan" parts={parts.slice(0, found)} lines={[]} isShown={isOn && isReady ? isPhoto : beat < 2} hold={holdPhoto} className="absolute inset-10 top-20">
             {({ parts }) => parts.map(({ key, kind, points: [p, q] }) =>
               kind === "hallway" ? <line key={key} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={GREY.found} strokeWidth={3} />
               : kind === "map" || kind === "point" ? null
@@ -80,7 +98,7 @@ export function HowItWorks({ hotel, isOn, ref }: { hotel: SampleFloor | null; is
         )}
         {isOn && shown && (
           <Floor
-            key={shown.id} plan={shown.plan} photo={shown.photo} light={shown.light} look={GREY} className="absolute inset-4 top-16 p-8 pt-12"
+            key={shown.id} plan={shown.plan} photo={shown.photo} light={shown.light} look={GREY} isCovered={isCovered} className="absolute inset-4 top-16 p-8 pt-12"
             {...(isHotel && { show: "photo", follow, photoAt })}
             isBlocked={beat === BLOCKED && isBlocked} noStairs={beat === NO_STAIRS && noStairs}
             onReady={() => setIsReady(true)} onPhoto={setIsPhoto} onSays={setSays}
@@ -92,5 +110,16 @@ export function HowItWorks({ hotel, isOn, ref }: { hotel: SampleFloor | null; is
         )}
       </div>
     </section>
+  );
+}
+
+/** The directions, or that there are none. Only the switch for stairs can lead to that. */
+function Way({ directions }: { directions: Directions | null }) {
+  if (!directions) return <p className="text-xl">{NO_STEP_FREE.title} {NO_STEP_FREE.text}</p>;
+  return (
+    <>
+      <p>{directions.lead}</p>
+      <ol>{directions.steps.map(({ big, more }, i) => <li key={i}><b className="text-xl">{big}</b> {more}</li>)}</ol>
+    </>
   );
 }

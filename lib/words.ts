@@ -1,5 +1,8 @@
+import { signWords } from "./floor/names";
+import type { Ways } from "./motion/ways";
 import type { ReadErrorCode } from "./reading/events";
-import type { Problem } from "./reading/session";
+import type { Reading } from "./reading/found";
+import type { OpenMap, Problem } from "./reading/session";
 
 // What people read when things are different from usual, and small pieces of text that several screens need. All in one
 // place, so they sound alike. The directions themselves come from `route.ts`.
@@ -20,6 +23,12 @@ export const NOTICES = {
 
 /** The three steps from a photo to the floor. */
 export const STEPS = ["Read the map", "Build the floor", "Find the ways out"] as const;
+
+/** Above the photo while it's being read. Only what really happens: a saved reading asks nobody, and a photo on its way isn't being read yet. */
+export function doingWords({ by, step, heading }: Pick<OpenMap, "by"> & Pick<Reading, "step" | "heading">): string {
+  if (by !== "live") return "Gemini read this map earlier";
+  return step === "sending" ? "Sending the photo" : (heading ?? "Gemini is looking at the map");
+}
 
 const READING: Record<ReadErrorCode, Message> = {
   daily_limit: { title: "Today’s free readings are used up.", text: "New ones come at midnight in California. The samples always work.", help: ["samples"] },
@@ -69,7 +78,7 @@ export function noWayOut({ isBlocked, noStairs }: { isBlocked: boolean; noStairs
 /** On a map without a you-are-here mark. */
 export const whereAreYou = (isTouch: boolean): Message => ({
   title: "Where are you?",
-  text: `This map has no mark for it. ${isTouch ? "Tap" : "Click"} where you are on the floor.`,
+  text: `This map has no mark for it. ${isTouch ? "Tap where you are on the floor." : "Click where you are on the floor, or use the arrow keys and Enter."}`,
   help: [],
 });
 
@@ -82,8 +91,23 @@ export const moreWords = (step: string) => curly(step.split(". ").slice(1).join(
 
 /** Next to the directions. After the way has changed, it says why. */
 export const leadsTo = (letter: "A" | "B") => (letter === "A" ? "This way to Exit A." : "Exit A is blocked. This way to Exit B.");
+/** The same for any way, also to a refuge area. null if there's nowhere to go: no such way, or you're there already. */
+export function leadWords({ a, b }: Pick<Ways, "a" | "b">, isBlocked: boolean): string | null {
+  const way = isBlocked ? b : a;
+  if (!a || !way) return null;
+  const name = ({ destination: { kind } }: typeof way, letter: "A" | "B") => signWords({ kind, name: null }, letter);
+  const why = isBlocked ? `${name(a, "A")} is blocked.` : "";
+  const isThere = way.steps.every(({ turn }) => turn === "arrive");
+  return [why, isThere ? "" : `This way to ${inside(name(way, isBlocked ? "B" : "A"))}.`].join(" ").trim() || null;
+}
+/** In the middle of a sentence. Exit A keeps its big letter, like a name. */
+const inside = (words: string) => words.replace(/^Refuge/, "refuge");
+
 /** On the button that blocks the way, and opens it again. */
-export const blockWords = (isBlocked: boolean) => (isBlocked ? "Open Exit A again" : "What if it’s blocked?");
+export const blockWords = (isBlocked: boolean, exitA = "Exit A") => (isBlocked ? `Open ${inside(exitA)} again` : "What if it’s blocked?");
+
+/** On what opens the notes. */
+export const unsureWords = (count: number) => `${count} ${count === 1 ? "thing" : "things"} Gemini wasn’t sure about`;
 
 /** [7, "hallways"], [26, "doors"], [1, "exit"]. Only what has been found. */
 export const countWords = (counts: { hallways: number; doors: number; exits: number }): [number, string][] =>

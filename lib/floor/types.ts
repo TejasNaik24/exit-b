@@ -120,8 +120,10 @@ export type Wave = {
   reach: number;
   /** Pieces of hallway. The wave runs through each one from `a` to `b`. */
   hallways: { a: XY; b: XY; atA: number; atB: number }[];
-  /** When it gets to each exit, by ID. Exits it can't reach are missing. */
+  /** When it gets to each exit, by ID. */
   exits: Record<string, number>;
+  /** The exits it can't get to. */
+  lost: string[];
 };
 
 /** What is in the way. `angle` is the direction you walk there, `along` how far it is. */

@@ -14,6 +14,7 @@ const STRAIGHT = [350, 1300];
 const TILT = [850, 2050];
 const WALLS = [1450, 2500];
 const LINES_FADE = [1700, 2400];
+const COLOR_MS = 250; // An exit gets its color in this time, once the wave is there.
 
 /** What the shot shows at the end. Without a dot there's no wave, and without a way out there's no line. */
 export type Shot = { wave: Wave | null } & Pick<Rest, "way" | "exit" | "unusable">;
@@ -28,6 +29,11 @@ export function buildAt(ms: number, { wave, way, exit, unusable }: Shot): Moment
   const reach = wave?.reach ?? 0;
   const found = BUILD_MS + (exit && wave && reach > 0 ? (WAVE_MS * (wave.exits[exit] ?? 0)) / reach : WAVE_MS);
   const drawn = soft(part(ms, found + 50, SHOT_MS));
+  const missing = (from: number) => 1 - soft(part(ms, from, from + COLOR_MS));
+  const uncolored = {
+    ...Object.fromEntries(Object.entries(wave?.exits ?? {}).map(([id, at]) => [id, missing(BUILD_MS + (reach > 0 ? (WAVE_MS * at) / reach : 0))])),
+    ...Object.fromEntries((wave?.lost ?? []).map((id) => [id, missing(SHOT_MS - COLOR_MS)])),
+  };
   return {
     drawn: 1 - share(LINES_FADE),
     you: 1,
@@ -40,7 +46,7 @@ export function buildAt(ms: number, { wave, way, exit, unusable }: Shot): Moment
     ways: way && drawn > 0 ? [{ line: way, from: 0, to: drawn }] : [],
     blockages: [],
     closed: {},
-    unusable: end.unusable,
+    unusable: { ...uncolored, ...end.unusable }, // Nobody knows yet that it's a way out.
     light: exit ? { [exit]: soft(part(ms, found, found + 350)) } : {},
   };
 }

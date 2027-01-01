@@ -78,6 +78,7 @@ export function spreadWave({ start, entry, hallways, exits }: Floor): Wave | nul
     reach: Math.max(0, ...pieces.map(({ atB }) => atB), ...toExit.map(([, at]) => at)),
     hallways: pieces,
     exits: Object.fromEntries(toExit),
+    lost: exits.map(({ id }) => id).filter((id) => !reached.has(id)),
   };
 }
 

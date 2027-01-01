@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { isInside } from "../floor/geometry";
 import { move } from "../floor/straighten";
 import type { Straight, XY } from "../floor/types";
 import { DOORS, drawPlan, LEGEND, PHOTO, ROOMS, STAIRS, type MadeUpPlan } from "./madeUpPlan";
-import { isInside } from "./outline";
 import { readPhoto } from "./read";
 import { nearest, pointsOn, share } from "./testing";
 

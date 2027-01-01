@@ -1,3 +1,4 @@
+import { isInside } from "../floor/geometry";
 import type { Size, XY } from "../floor/types";
 import { distanceToLine, pointOn, seenFrom, type Bar, type Hallway } from "./geometry";
 import { brightest, connect, darkest, type Layer } from "./pixels";
@@ -133,10 +134,3 @@ function shareInside(walls: Bar[], shape: XY[]): number {
 
 export const distanceToShape = (place: XY, shape: XY[]): number =>
   shape.reduce((least, corner, i) => Math.min(least, distanceToLine(place, corner, shape[(i + 1) % shape.length])), Infinity);
-
-export function isInside(shape: XY[], { x, y }: XY): boolean {
-  return shape.reduce((inside, p, i) => {
-    const q = shape[(i + 1) % shape.length];
-    return p.y > y !== q.y > y && x < p.x + ((y - p.y) / (q.y - p.y)) * (q.x - p.x) ? !inside : inside;
-  }, false);
-}

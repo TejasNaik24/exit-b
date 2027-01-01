@@ -47,8 +47,9 @@ describe("waysOut", () => {
       const { a, b, normal, blocked } = waysOut(sign, size, floor, noStairs);
       expect(normal.exit).toBe(a?.destination.id ?? null);
       expect(blocked.exit).toBe(b?.destination.id ?? null);
-      // Nothing can be blocked where there's no way out.
+      // Nothing can be blocked where there's no way out. So it's the same answer, and not "no other way out".
       expect(blocked.blockage === null).toBe(a === null);
+      expect(blocked === normal).toBe(a === null);
     }
   });
 });
@@ -76,6 +77,19 @@ describe("createDirector", () => {
     expect(pass(director, 1000)).toMatchObject({ isMoving: true });
     expect(director.next(0).moment).toEqual(buildAt(1000, shot));
     expect(pass(director, SHOT_MS).moment).toEqual(atRest(normal));
+  });
+
+  test("says when it looks for the ways out, which is only while the wave runs", () => {
+    const director = createDirector(shot);
+    expect(pass(director, 500).isFinding).toBe(false);
+    director.build();
+    expect(pass(director, BUILD_MS - 100).isFinding).toBe(false);
+    expect(pass(director, 200).isFinding).toBe(true);
+    expect(pass(director, SHOT_MS - BUILD_MS).isFinding).toBe(false);
+    // Without a dot there's nowhere to start from.
+    const lost = createDirector({ ...shot, wave: null });
+    lost.build();
+    expect(pass(lost, BUILD_MS + 200).isFinding).toBe(false);
   });
 
   test("can start with the finished floor, in any state", () => {
@@ -297,7 +311,7 @@ describe("createDirector", () => {
   test("with reduced motion everything is at its end right away, and nothing moves", () => {
     const director = createDirector(shot, { still: true });
     director.build();
-    const still = { flow: 0, isPhoto: false, isBuilt: true, isMoving: false, isStill: true };
+    const still = { flow: 0, isPhoto: false, isFinding: false, isBuilt: true, isMoving: false, isStill: true };
     expect(director.next(0)).toEqual({ moment: atRest(normal), step: null, says: normal, ...still });
     director.go(blocked);
     director.light([0, 5]);

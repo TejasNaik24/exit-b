@@ -142,6 +142,19 @@ test("draws the way from you to the exit, and only as far as it goes", async () 
   expect(ends(0.5)).toEqual({ start: true, exit: false });
 });
 
+test("on a map without a dot, one follows the mouse to where you might be", async () => {
+  const input = INPUTS.find(({ name }) => name.startsWith("first/03"))!;
+  const lost = planOf(input);
+  const { stage, drawn } = await open({ floor: lost.floor, size: input.size, wave: lost.wave });
+  const dotsAt = (mark: XY | null) => {
+    const camera = stage.show(shotOf(atRest(lost.ways.normal), { mark }))!;
+    return colored(drawn, GREY.you).map(({ points: [at] }) => mark !== null && near(at, pixelOf(camera, mark)));
+  };
+  expect(dotsAt(null)).toEqual([]);
+  expect(dotsAt({ x: 40, y: 50 })).toEqual([true]);
+  expect(dotsAt({ x: 43, y: 50 })).toEqual([true]);
+});
+
 test("only ways out have the color of the way out, on the photo and on the floor", async () => {
   // Sign 10 has four stairs that nobody is sent to. The hotel has an elevator.
   for (const name of ["first/10", "second/01"]) {

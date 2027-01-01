@@ -5,7 +5,7 @@ import { readPhoto } from "../photo/read";
 import { sample } from "../photo/testing";
 import { reading } from "../sign/fixtures/readings";
 import { type Route, START_ID } from "../sign/route";
-import { type Plan, planOf } from "./ways";
+import { type Plan, planOf, wishOf } from "./ways";
 
 const HALF_A_DOOR = 0.7; // Floor units.
 
@@ -82,4 +82,13 @@ describe("the words and the floor", () => {
     const { a, b } = planOf({ ...reading("first/08"), picture: null }).ways;
     expect([a!.steps[1].doors, b!.steps[2].doors]).toEqual([null, null]);
   });
+});
+
+test("what the floor shows says which of the four answers it is", () => {
+  const plan = planOf(SAMPLE_INPUTS[0]);
+  expect(wishOf(plan, plan.ways.normal)).toEqual({ isBlocked: false, noStairs: false });
+  expect(wishOf(plan, plan.ways.blocked)).toEqual({ isBlocked: true, noStairs: false });
+  // The hotel has no way out without stairs. Then nothing is blocked either, whatever was pressed before.
+  expect(wishOf(plan, plan.stepFree.blocked)).toEqual({ isBlocked: false, noStairs: true });
+  expect(wishOf(plan, { ...plan.ways.normal })).toBeNull();
 });

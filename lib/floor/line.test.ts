@@ -164,11 +164,14 @@ describe("spreadWave", () => {
 
   test("never gets to hallways that hang on nothing", () => {
     const { floor } = find("first/10");
-    const { hallways, reach } = spreadWave(floor)!;
+    const { hallways, reach, exits, lost } = spreadWave(floor)!;
     const loose = floor.hallways.filter(({ from, to }) => ["H4", "S3", "H5", "S4"].includes(from) || ["H4", "S3", "H5", "S4"].includes(to));
     expect(loose).toHaveLength(2);
     for (const { a } of loose) expect(hallways.some((piece) => distance(piece.a, a) < 0.01 || distance(piece.b, a) < 0.01)).toBe(false);
     expect(Number.isFinite(reach)).toBe(true);
+    expect([...Object.keys(exits), ...lost].sort()).toEqual(floor.exits.map(({ id }) => id).sort());
+    expect(lost.length).toBeGreaterThan(0);
+    expect(spreadWave(find("sample/hotel").floor)!.lost).toEqual([]);
   });
 
   test.each(withRoute)("$name: runs at one speed, and meets itself in a loop", ({ floor }) => {
@@ -203,7 +206,7 @@ describe("spreadWave", () => {
   });
 
   test("never gets to a door on a hallway that hangs on nothing", () => {
-    const wave = { reach: 10, exits: {}, hallways: [{ a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, atA: 0, atB: 10 }] };
+    const wave = { reach: 10, exits: {}, lost: [], hallways: [{ a: { x: 0, y: 0 }, b: { x: 10, y: 0 }, atA: 0, atB: 10 }] };
     expect(reachedAt(wave, { x: 4, y: 1 })).toBeCloseTo(4);
     expect(reachedAt(wave, { x: 40, y: 30 })).toBeNull();
   });

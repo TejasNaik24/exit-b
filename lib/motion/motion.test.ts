@@ -79,6 +79,30 @@ describe("buildAt", () => {
     expect(at(SHOT_MS).ways).toEqual([{ line: lineA, from: 0, to: 1 }]);
   });
 
+  describe("the exits", () => {
+    const wave = { reach: 40, hallways: [], exits: { near: 10, far: 40 }, lost: ["lost"] };
+    const during = (ms: number, unusable: string[] = []) => buildAt(ms, { ...shot, exit: "near", wave, unusable });
+    const color = (id: string, ms: number, unusable?: string[]) => 1 - (during(ms, unusable).unusable[id] ?? 0);
+
+    test("get their color when the wave reaches them, and not before", () => {
+      const seen = { near: 0, far: 0, lost: 0 };
+      for (let ms = 0; ms < SHOT_MS; ms++) {
+        for (const id of ["near", "far"] as const) {
+          if (color(id, ms) > 0) expect(during(ms).wave).toBeGreaterThanOrEqual(wave.exits[id]);
+        }
+        for (const id of ["near", "far", "lost"] as const) if (color(id, ms) < 0.5) seen[id] = ms;
+        expect(biggestStep(during(ms), during(ms + 1))).toBeLessThan(0.015);
+      }
+      expect(seen.near).toBeLessThan(seen.far);
+      expect(seen.far).toBeLessThan(seen.lost); // One it can't get to has to wait until the end.
+      expect(["near", "far", "lost"].map((id) => color(id, SHOT_MS))).toEqual([1, 1, 1]);
+    });
+
+    test("never get it if they're no way out for this person", () => {
+      for (let ms = 0; ms <= SHOT_MS; ms += 50) expect(color("far", ms, ["far"])).toBe(0);
+    });
+  });
+
   test("works without a dot, without a way out, and if you're already there", () => {
     expect(buildAt(SHOT_MS, { wave: null, ...noWay })).toEqual(atRest(noWay));
     expect(buildAt(SHOT_MS, { ...shot, way: null })).toEqual(atRest({ ...normal, way: null }));

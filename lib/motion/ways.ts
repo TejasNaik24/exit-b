@@ -20,7 +20,7 @@ export type Wish = { isBlocked: boolean; noStairs: boolean };
 /** What the words are about. That follows the wish a moment later, once you have seen why. `isClosed`: Exit A's sign shows it already. */
 export type Says = Wish & { isClosed: boolean };
 
-/** Exit A and Exit B, and what the floor shows for each. Null if the map shows no such way out. */
+/** Exit A and Exit B, and what the floor shows for each. Null if the map shows no such way out. Without Exit A there's nothing to block, so `blocked` is the same as `normal`. */
 export type Ways = { a: Route | null; b: Route | null; normal: Rest; blocked: Rest };
 
 /** Both always come from `route.ts` and `backup.ts`, never from the drawing. */
@@ -29,12 +29,9 @@ export function waysOut(sign: Sign, size: Size, floor: Floor, noStairs: boolean)
   const b = a && findBackup(sign, size, a, { noStairs });
   const exitA = a?.destination.id ?? null;
   const unusable = noStairs ? floor.exits.filter(({ isWayOut, needsStairs }) => isWayOut && needsStairs !== false).map(({ id }) => id) : [];
-  return {
-    a,
-    b,
-    normal: { way: a && drawLine(a, floor), exit: exitA, blockage: null, closed: null, unusable },
-    blocked: { way: b && drawLine(b, floor), exit: b?.destination.id ?? null, blockage: a && placeBlockage(a, b, floor), closed: exitA, unusable },
-  };
+  const normal: Rest = { way: a && drawLine(a, floor), exit: exitA, blockage: null, closed: null, unusable };
+  const blocked: Rest = a ? { way: b && drawLine(b, floor), exit: b?.destination.id ?? null, blockage: placeBlockage(a, b, floor), closed: exitA, unusable } : normal;
+  return { a, b, normal, blocked };
 }
 
 /** Everything about one sign that the floor and the words need. It takes a few milliseconds. */
@@ -48,6 +45,12 @@ export type Plan = {
   /** The same for someone who can't use stairs. */
   stepFree: Ways;
 };
+
+/** Which of the four answers the floor shows. null for anything that isn't one of them. */
+export function wishOf({ ways, stepFree }: Plan, shown: Rest): Wish | null {
+  const found = [ways, stepFree].find(({ normal, blocked }) => shown === normal || shown === blocked);
+  return found ? { isBlocked: shown !== found.normal, noStairs: found === stepFree } : null;
+}
 
 export function planOf({ sign: read, size, picture }: { sign: Sign; size: Size; picture: Picture | null }): Plan {
   const sign = plainNames(read);

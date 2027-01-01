@@ -21,8 +21,8 @@ export type Act = {
 export type Theater = {
   /** Gives the theater its place on the page. Returns how to close it. */
   open(host: HTMLElement): () => void;
-  /** Takes the stage. `wake` asks for a new picture, `leave` gives the stage back. */
-  perform(act: Act): { wake(): void; leave(): void };
+  /** Takes the stage. `wake` asks for a new picture, `leave` gives the stage back. While the page covers it, nothing is drawn. */
+  perform(act: Act): { wake(): void; cover(isCovered: boolean): void; leave(): void };
   /** flat: there's no 3D. This browser can't, it's too slow, the address says ?3d=off, or it didn't come. Then the floor is a plan, seen from above. */
   state(): "waiting" | "ready" | "flat";
   subscribe(listener: () => void): () => void;
@@ -44,6 +44,8 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
   let isLoaded = false;
   let stage: Stage | null = null;
   let clock: Clock | null = null;
+  let isCovered = false;
+  const look = () => clock?.rest(document.hidden || isCovered);
   let screen: Size = { width: 1, height: 1 };
   let judge: ((took: number) => void) | null = null;
   const pace = createPace();
@@ -86,7 +88,6 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
       const closing = new AbortController();
       const { signal } = closing;
       const ticking = (clock = createClock(draw));
-      const look = () => ticking.rest(document.hidden);
       document.addEventListener("visibilitychange", look, { signal });
       look();
 
@@ -197,10 +198,17 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
 
     perform(next) {
       act = next;
+      isCovered = false;
+      look();
       void load();
       return {
         wake: () => {
           if (act === next) clock?.wake();
+        },
+        cover: (covered) => {
+          if (act !== next) return;
+          isCovered = covered;
+          look();
         },
         leave: () => {
           if (act !== next) return;

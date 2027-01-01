@@ -50,6 +50,8 @@ export type Session = {
   subscribe(listener: () => void): () => void;
   /** While Gemini reads a map, no other one can be opened. Then, or if there's something wrong with the photo, it says false and sets `problem`. */
   openPhoto(file: Blob): Promise<boolean>;
+  /** While a photo is being prepared. The map before it stays. */
+  cancelPhoto(): void;
   openSample(id: SampleId, isLive?: boolean): void;
   /** For something dropped that isn't a photo, and to take the message away. */
   setProblem(problem: Problem | null): void;
@@ -59,8 +61,8 @@ export type Session = {
   skip(): void;
   /** The floor stands. */
   built(): void;
-  /** For a map without a dot. `place` is on the floor. */
-  standAt(place: XY): void;
+  /** For a map without a dot. `place` is on the floor. null: it was the wrong one. */
+  standAt(place: XY | null): void;
   /** Cancels whatever is going on. */
   close(): void;
 };
@@ -221,7 +223,7 @@ export function createSession(tools: Tools = browser()): Session {
       const [image, key] = await Promise.all([tools.imageOf(file), isLive ? tools.keyOf(file) : null]);
       if (signal.aborted) return;
       const photo = { ...state.map!.photo, sample, image, send: file, key };
-      void (isLive ? read(photo, false) : play(sign, photo, picture, signal));
+      void (isLive ? read(photo, true) : play(sign, photo, picture, signal)); // Live means live, even if this browser knows the photo.
     } catch {
       if (!signal.aborted) fail("no_connection");
     }
@@ -250,6 +252,10 @@ export function createSession(tools: Tools = browser()): Session {
         return false;
       }
     },
+    cancelPhoto() {
+      taking.abort();
+      set({ ...state, isTaking: false });
+    },
     openSample(id, isLive = false) {
       if (!refuses()) void openSample(id, isLive);
     },
@@ -272,8 +278,8 @@ export function createSession(tools: Tools = browser()): Session {
       const floor = state.map?.floor;
       if (!floor) return;
       const { sign, picture, plan: { size, floor: { straight } } } = floor;
-      const { x, y } = move(straight.toPhoto, place);
-      const youAreHere: [number, number] = [Math.round((y / size.height) * 1000), Math.round((x / size.width) * 1000)];
+      const inPhoto = place && move(straight.toPhoto, place);
+      const youAreHere: Sign["youAreHere"] = inPhoto && [Math.round((inPhoto.y / size.height) * 1000), Math.round((inPhoto.x / size.width) * 1000)];
       change({ floor: { ...floor, plan: planOf({ sign: { ...sign, youAreHere, insideRoom: null }, size, picture }) } });
     },
     close() {

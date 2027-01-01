@@ -16,6 +16,8 @@ export type Frame = {
   says: Rest;
   /** Nothing has moved yet, so it looks exactly like the normal picture. */
   isPhoto: boolean;
+  /** The floor stands, and the wave runs through the hallways to find the ways out. */
+  isFinding: boolean;
   /** The shot is over, and the floor stands. */
   isBuilt: boolean;
   /** Whether another picture is needed after this one. */
@@ -140,6 +142,7 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
         flow,
         says: says(),
         isPhoto: state !== "floor" && ms === 0,
+        isFinding: state !== "floor" && shot.wave !== null && ms >= BUILD_MS && ms < SHOT_MS,
         isBuilt: state === "floor" || (state === "shot" && ms >= SHOT_MS),
         isMoving: !still && (isBusy || speed > 0),
         isStill: still || !isBusy,

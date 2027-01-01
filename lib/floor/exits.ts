@@ -1,13 +1,19 @@
 import type { Plan, Says } from "../motion/ways";
+import { stairsWords } from "../words";
 import { lightFrom } from "./light";
+import { signWords } from "./names";
 
 /** Exit A or Exit B, for the buttons and for everything that turns toward it. */
 export type ExitChoice = {
   letter: "A" | "B";
   id: string;
+  /** What its sign on the floor says: "Exit A". With "No stairs" it can be "Refuge area A". */
+  words: string;
   /** Its own name on the sign, if that's short: "Stair 2". Mostly null. */
   name: string | null;
   needsStairs: boolean | null;
+  /** What someone should know about it: "Stairs", "Step-free", "May have stairs", "Wait there for help". */
+  note: string;
   /** The words are about this one right now. */
   isTaken: boolean;
   isClosed: boolean;
@@ -21,7 +27,8 @@ export function exitChoices({ floor, ways, stepFree }: Plan, says: Says): ExitCh
   return ([["A", a], ["B", b]] as const).flatMap(([letter, way]) => {
     const exit = floor.exits.find(({ id }) => id === way?.destination.id);
     if (!exit) return [];
-    const { id, name, needsStairs } = exit;
-    return [{ letter, id, name, needsStairs, isTaken: (letter === "B") === says.isBlocked, isClosed: letter === "A" && says.isClosed, lightFrom: lightFrom(floor, id) }];
+    const { id, kind, name, needsStairs } = exit;
+    const note = kind === "refuge" ? "Wait there for help" : stairsWords(needsStairs);
+    return [{ letter, id, words: signWords(exit, letter), name, needsStairs, note, isTaken: (letter === "B") === says.isBlocked, isClosed: letter === "A" && says.isClosed, lightFrom: lightFrom(floor, id) }];
   });
 }

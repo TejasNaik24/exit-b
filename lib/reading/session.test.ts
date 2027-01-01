@@ -298,6 +298,17 @@ describe("a sample", () => {
     expect(map().floor!.plan.sign.floorLabel).toBe("3");
   });
 
+  test("read live once more, it asks Gemini once more. That's what the button says", async () => {
+    session.openSample("hotel", true);
+    await settle();
+    await gemini.last.say({ type: "done", sign: hotel.sign });
+    await settle(4000);
+    session.openSample("hotel", true);
+    await settle();
+    expect(map()).toMatchObject({ by: "live", stage: "reading" });
+    expect(gemini.readings).toHaveLength(2);
+  });
+
   test("another one replaces it at once", async () => {
     session.openSample("hotel");
     await settle(1000);
@@ -371,6 +382,23 @@ describe("leaving", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
   });
 
+  test("another photo can be cancelled while it's being prepared, and the map before it stays", async () => {
+    session.openSample("hotel");
+    await settle(3200);
+    const before = map();
+    let finish: (photo: TakenPhoto) => void = () => {};
+    tools.takePhoto.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const opening = session.openPhoto(FILE);
+    expect(session.state()).toMatchObject({ isTaking: true, map: { id: before.id } });
+    session.cancelPhoto();
+    expect(session.state()).toEqual({ map: before, isTaking: false, problem: null });
+    finish(TAKEN);
+    expect(await opening).toBe(false);
+    await settle(100);
+    expect(map().id).toBe(before.id);
+    expect(gemini.readings).toEqual([]);
+  });
+
   test("Cancel also works while the photo is being prepared", async () => {
     session.openPhoto(FILE);
     session.close();
@@ -416,6 +444,10 @@ test("on a map without a dot, people say where they stand", async () => {
   expect(map().floor!.plan.floor.start!.x).toBeCloseTo((a.x + b.x) / 2, 0);
   expect(map().floor!.plan.ways.a).not.toBe(null);
   expect(kept.get("a photo")!.youAreHere).toBe(null); // Next time they may stand somewhere else.
+
+  session.standAt(null); // It was the wrong place.
+  expect(map().floor!.plan.floor.start).toBe(null);
+  expect(map().floor!.plan.ways.a).toBe(null);
 });
 
 test("tells everyone who listens, until they stop", async () => {

@@ -27,11 +27,14 @@ export function signsOn({ sign, floor }: Plan, { a, b, blocked }: Ways, isBlocke
   const rank = ({ letter, kind }: FloorSign) => (letter ? (letter === "A" ? 0 : 1) : kind === "blocked" ? 2 : kind === "exit" ? 3 : 4);
   signs.sort((p, q) => rank(p) - rank(q));
 
-  const you: FloorSign[] = floor.start ? [{ id: "you", kind: "you", text: "You", letter: null, isClosed: false, at: floor.start, door: null }] : [];
+  const you = floor.start ? [youAt(floor.start)] : [];
   const rooms = sign.doors.flatMap(({ label }, i): FloorSign[] =>
     label ? [{ id: `room ${i}`, kind: "room", text: label, letter: null, isClosed: false, at: floor.doors[i].at, door: i }] : []);
   return [...you, ...signs, ...rooms];
 }
+
+/** The sign where you stand. */
+export const youAt = (at: XY): FloorSign => ({ id: "you", kind: "you", text: "You", letter: null, isClosed: false, at, door: null });
 
 /** These have to be seen, also while the floor turns. So they may stand further away from their place. The others can be left out. */
 export const isMust = ({ kind, letter }: FloorSign) => kind === "you" || kind === "blocked" || letter !== null;
