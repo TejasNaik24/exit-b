@@ -29,15 +29,20 @@ afterEach(async () => {
   rmSync(folder, { recursive: true });
 });
 
-async function record(mode: Mode, ...args: string[]) {
-  await fetch(`${gemini.url}/set?seconds=0.2&mode=${mode}`);
+/** `seconds` is how long Gemini takes. `stopAfter` presses Ctrl+C that many ms after it was asked. */
+async function record(mode: Mode, args: string[] = [], { seconds = 0.2, stopAfter }: { seconds?: number; stopAfter?: number } = {}) {
+  await fetch(`${gemini.url}/set?seconds=${seconds}&mode=${mode}`);
   const out = join(folder, "live.json");
   const command = ["node_modules/tsx/dist/cli.mjs", "scripts/record-live.ts", "--photo", join(folder, "photo.jpg"), "--out", out];
   const env = { ...process.env, GOOGLE_GEMINI_BASE_URL: gemini.url, GEMINI_API_KEY: "fake" };
   return new Promise<{ code: number; text: string; out: string }>((resolve) => {
-    execFile(process.execPath, [...command, ...args], { env }, (error, stdout, stderr) =>
+    const script = execFile(process.execPath, [...command, ...args], { env }, (error, stdout, stderr) =>
       resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr, out }),
     );
+    if (stopAfter !== undefined) {
+      const before = asked.length;
+      void vi.waitFor(() => expect(asked.length).toBeGreaterThan(before), 20_000).then(() => setTimeout(() => script.kill("SIGINT"), stopAfter));
+    }
   });
 }
 
@@ -51,7 +56,7 @@ describe("record-live", () => {
   });
 
   test("writes down one reading and answers the three questions", async () => {
-    const { code, text, out } = await record("ok", YES);
+    const { code, text, out } = await record("ok", [YES]);
     expect(text).toContain(gemini.url); // It says whom it asks.
     expect(text).toMatch(/Did the JSON come in pieces\? Yes, \d+ over/);
     expect(text).toMatch(/Did headings come\? Yes, 6:/);
@@ -70,14 +75,14 @@ describe("record-live", () => {
   });
 
   test("never asks twice, even if the answer is unusable", async () => {
-    const { code, text } = await record("unusable_once", YES);
+    const { code, text } = await record("unusable_once", [YES]);
     expect(code).toBe(1);
     expect(text).toContain("unusable");
     expect(asked).toHaveLength(1);
   });
 
   test("shows only our code when Google refuses", async () => {
-    const { code, text } = await record("daily_limit", YES);
+    const { code, text } = await record("daily_limit", [YES]);
     expect(code).toBe(1);
     expect(text).toContain("daily_limit");
     for (const word of ["Rate limit", "Free Tier", photo.toString("base64").slice(0, 30), "    at "]) expect(text).not.toContain(word);
@@ -85,23 +90,44 @@ describe("record-live", () => {
   });
 
   test("keeps what came before it broke off, under another name", async () => {
-    const { code, text, out } = await record("cut", YES);
+    const { code, text, out } = await record("cut", [YES]);
     expect(code).toBe(1);
     expect(text).toContain("no_connection");
     expect(existsSync(out)).toBe(false);
     expect(readdirSync(folder).sort()).toEqual(["live.failed.json", "photo.jpg"]);
   });
 
+  test("Ctrl+C keeps what came so far", async () => {
+    const { code, text, out } = await record("ok", [YES], { seconds: 20, stopAfter: 1500 });
+    expect(code).toBe(1);
+    expect(text).toContain("cancelled");
+    expect(existsSync(out)).toBe(false);
+    const kept = JSON.parse(readFileSync(join(folder, "live.failed.json"), "utf8")) as Recorded[];
+    expect(kept.length).toBeGreaterThan(2);
+    await vi.waitFor(() => expect(asked[1]).toContain("the app hung up"));
+  });
+
+  test("never writes over a recording that broke off", async () => {
+    const first = await record("cut", [YES]);
+    const failed = join(folder, "live.failed.json");
+    const before = readFileSync(failed, "utf8");
+    const second = await record("ok", [YES]);
+    expect([first.code, second.code]).toEqual([1, 1]);
+    expect(second.text).toContain("live.failed.json");
+    expect(readFileSync(failed, "utf8")).toBe(before);
+    expect(asked).toHaveLength(1);
+  });
+
   test("checks the files before it asks", async () => {
     writeFileSync(join(folder, "live.json"), "[]");
-    const there = await record("ok", YES);
+    const there = await record("ok", [YES]);
     expect(there.code).toBe(1);
     expect(there.text).toContain("live.json");
     expect(readFileSync(there.out, "utf8")).toBe("[]");
 
     rmSync(there.out);
     writeFileSync(join(folder, "photo.jpg"), "not a photo");
-    const text = await record("ok", YES);
+    const text = await record("ok", [YES]);
     expect(text.code).toBe(1);
     expect(text.text).toContain("JPEG");
     expect(asked).toEqual([]);

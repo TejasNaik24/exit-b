@@ -42,6 +42,12 @@ async function read(answers: Answer[], { signal = new AbortController().signal, 
   return { result, events, asked: network.asked };
 }
 
+/** The same answer with something extra in front. */
+const withExtra =
+  (answer: Answer, extra: string): Answer =>
+  async (signal) =>
+    new Response(extra + (await (await answer(signal)).text()), { headers: { "content-type": "text/event-stream" } });
+
 afterEach(() => void vi.useRealTimers());
 
 describe("a good reading", () => {
@@ -136,6 +142,27 @@ describe("a good reading", () => {
     expect(pieces.map((piece) => piece.type === "value" && piece.key).filter(Boolean)).toEqual(["isEvacuationMap", "mapCorners", "youAreHere"]);
   });
 
+  test.each(["constructor", "toString", "__proto__", "notes"])("doesn't trip over an extra key called %s", async (key) => {
+    const odd = `${text.slice(0, -1)},${JSON.stringify(key)}:"odd"}`;
+    const { result, events } = await read([stream(googleEvents(odd))]);
+    expect(result).toEqual(sign);
+    expect(events.filter(isPiece)).toEqual(piecesOf(hotel));
+  });
+
+  test.each([
+    ["a code block", `\`\`\`json\n${text}\n\`\`\`\n`],
+    ["words around it", `Here is the map:\n${text}\nI hope this helps.`],
+  ])("takes the answer out of %s, without asking again", async (_name, wrapped) => {
+    const { result, asked } = await read([stream(googleEvents(wrapped))]);
+    expect(result).toEqual(sign);
+    expect(asked).toHaveLength(1);
+  });
+
+  test("doesn't trip over an empty event", async () => {
+    const { result } = await read([withExtra(good, "data: null\n\n")]);
+    expect(result).toEqual(sign);
+  });
+
   test("returns a photo that isn't a map as such", async () => {
     const other = { ...hotel, isEvacuationMap: false, mapCorners: null, youAreHere: null, nodes: [], edges: [], doors: [] };
     const { result } = await read([stream(googleEvents(JSON.stringify(other)))]);
@@ -190,6 +217,13 @@ describe("when it goes wrong", () => {
     const { result, asked } = await read([stream(events, { end }), good]);
     expect(result).toMatchObject({ code: "no_connection" });
     expect(asked).toHaveLength(1);
+  });
+
+  test("names Google's code in the log only if it looks like one", async () => {
+    const odd = refuse(400, `The key AIza${secret} isn't allowed`);
+    expect((await read([odd])).result).toMatchObject({ code: "server", message: "server: Gemini said 400" });
+    expect((await read([inside(`no such code: ${secret}`)])).result).toMatchObject({ message: "server: Gemini said 400" });
+    expect((await read([refuse(400, "invalid_request")])).result).toMatchObject({ message: "server: Gemini said 400 invalid_request" });
   });
 
   test("without a key it's our server's fault, and Google isn't asked", async () => {
@@ -274,6 +308,21 @@ describe("stopping", () => {
     expect(events.at(-1)).toEqual(busy);
     expect(asked).toHaveLength(1);
     expect(asked[0].stopped).toBe(true);
+  });
+
+  test("is over for us even if the connection doesn't notice", async () => {
+    const deaf: Answer[] = [
+      () => new Response(new ReadableStream({}), { headers: { "content-type": "text/event-stream" } }),
+      () => new Promise(() => {}),
+    ];
+    for (const answer of deaf) {
+      const stop = new AbortController();
+      const reading = read([answer], { signal: stop.signal });
+      await new Promise((done) => setTimeout(done, 20));
+      stop.abort(new ReadError("too_slow"));
+      const end = await Promise.race([reading, new Promise((done) => setTimeout(done, 500, "still waiting"))]);
+      expect(end).toMatchObject({ result: { code: "too_slow" } });
+    }
   });
 
   test("stops a request that Google hasn't answered at all", async () => {

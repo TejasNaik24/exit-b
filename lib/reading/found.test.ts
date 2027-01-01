@@ -85,6 +85,13 @@ describe("take", () => {
     expect(countsOf(end.parts).doors).toBe(25);
   });
 
+  test("goes on when a broken part was left out on the way", () => {
+    const events = eventsOf(hotel).filter((event) => !(event.type === "item" && event.index === 1) && event.type !== "done");
+    const end = play(events, 15);
+    expect(countsOf(end.parts).doors).toBe(hotel.doors.length - 1);
+    expect(end.parts.at(-1)!.key).toBe(partsOf(hotel).at(-1)!.key);
+  });
+
   test("leaves out a hallway until both of its ends are there", () => {
     const events: ReadEvent[] = [
       { type: "start" },

@@ -23,7 +23,10 @@ async function main() {
   if (!values["yes-one-real-reading"]) {
     throw new Error("This uses up one of the day's 20 readings. If you want that, add --yes-one-real-reading");
   }
-  if (existsSync(out)) throw new Error(`${out} is there already. Move it away first, or choose another --out`);
+  const broken = out.replace(/(\.json)?$/, ".failed.json");
+  for (const file of [out, broken]) {
+    if (existsSync(file)) throw new Error(`${file} is there already. Move it away first, or choose another --out`);
+  }
   const jpeg = readFileSync(photo);
   if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error(`${photo} isn't a JPEG`);
   mkdirSync(dirname(out), { recursive: true }); // Before the call, so its answer can't be lost over a missing folder.
@@ -34,6 +37,8 @@ async function main() {
   let problem: string | undefined;
   const stop = new AbortController();
   const limit = setTimeout(() => stop.abort(new ReadError("too_slow")), LIMIT_MS);
+  // After Ctrl+C, what came so far still gets saved. A second one ends it at once.
+  for (const name of ["SIGINT", "SIGTERM"] as const) process.once(name, () => stop.abort(new ReadError("cancelled")));
   try {
     await liveRead(jpeg, () => {}, stop.signal, { secondTry: false, record: (event) => recording.push(event) });
   } catch (error) {
@@ -45,7 +50,7 @@ async function main() {
   }
 
   if (recording.length > 0) {
-    const file = problem ? out.replace(/(\.json)?$/, ".failed.json") : out;
+    const file = problem ? broken : out;
     writeFileSync(file, `[\n${recording.map((each) => JSON.stringify(each)).join(",\n")}\n]\n`);
     console.log([`${recording.length} events are in ${file}`, ...describeRecording(recording)].join("\n\n"));
   }

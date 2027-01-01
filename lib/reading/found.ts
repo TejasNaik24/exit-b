@@ -41,7 +41,7 @@ export function take(reading: Reading, event: ReadEvent, now: number): Reading {
     case "value":
       return draw({ ...reading, step: "finding", draft: { ...reading.draft, [event.key]: event.value } }, now);
     case "item": {
-      const list = [...((reading.draft[event.list as keyof SignReading] as unknown[]) ?? [])];
+      const list = ((reading.draft[event.list as keyof SignReading] as unknown[]) ?? []).slice(); // [...] would fill the holes.
       list[event.index] = event.value;
       return draw({ ...reading, step: "finding", draft: { ...reading.draft, [event.list]: list } }, now);
     }

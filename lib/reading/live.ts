@@ -29,7 +29,7 @@ export class ReadError extends Error {
 }
 
 type Options = {
-  gemini?: () => GoogleGenAI;
+  gemini?: (signal: AbortSignal) => GoogleGenAI;
   /** False: one request at most, even if its answer is unusable. */
   secondTry?: boolean;
   /** Hears every event from Google, without IDs and signatures. */
@@ -76,7 +76,7 @@ function streamingCreate(
       });
 
       const sent = performance.now();
-      const answer = gemini().interactions.create(
+      const answer = gemini(signal).interactions.create(
         {
           ...request,
           stream: true,
@@ -87,8 +87,7 @@ function streamingCreate(
         { retries: { strategy: "none" }, signal },
       );
       asked = true;
-      for await (const event of await answer) {
-        signal.throwIfAborted();
+      for await (const event of untilStopped(answer, signal)) {
         record?.({ at: Math.round(performance.now() - sent), event: strip(event) });
         const words = wordsIn(event);
         if (words?.from === "thought") think(words.text);
@@ -96,33 +95,54 @@ function streamingCreate(
           text += words.text;
           read(words.text);
         }
-        if (event.event_type === "error") {
+        if (event?.event_type === "error") {
           const { code = "", message } = event.error ?? {};
           // Treated below like a request that Google refused.
           throw { status: STATUS[code] ?? 400, error: { code, message } };
         }
-        if (event.event_type === "interaction.completed") {
+        if (event?.event_type === "interaction.completed") {
           end = { status: event.interaction.status, usage: event.interaction.usage };
           break; // Nothing else comes, so don't wait for Google to close the connection.
         }
       }
       // The SDK doesn't mind if a stream just stops.
       if (!end) throw new ReadError("no_connection", "the answer stopped before its end");
-      return { ...end, output_text: text };
+      // Words or a code block around the JSON aren't worth a second request.
+      return { ...end, output_text: text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1) || text };
     } catch (error) {
       throw toReadError(error, signal, asked);
     }
   };
 }
 
+/** The events of an answer. It's over at the stop signal, even if the connection doesn't notice it. */
+async function* untilStopped<T>(answer: PromiseLike<AsyncIterable<T>>, signal: AbortSignal): AsyncGenerator<T> {
+  let stop = () => {};
+  const stopped = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop);
+  });
+  let events: AsyncIterator<T> | undefined;
+  try {
+    events = (await Promise.race([answer, stopped]))[Symbol.asyncIterator]();
+    for (;;) {
+      const next = await Promise.race([events.next(), stopped]);
+      if (next.done) return;
+      signal.throwIfAborted();
+      yield next.value;
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    // Closes the connection. Nobody waits for that, because after a stop it may never answer.
+    events?.return?.().catch(() => {});
+  }
+}
+
 /** A light check before anything is drawn. The full one comes at the end. */
 function looksRight(piece: Piece): boolean {
   const { shape } = signSchema;
-  const schema =
-    piece.type === "item"
-      ? shape[piece.list as (typeof SIGN_LISTS)[number]].element
-      : shape[piece.key as keyof typeof shape];
-  return schema?.safeParse(piece.value).success ?? false;
+  if (piece.type === "item") return shape[piece.list as (typeof SIGN_LISTS)[number]].element.safeParse(piece.value).success;
+  return Object.hasOwn(shape, piece.key) && shape[piece.key as keyof typeof shape].safeParse(piece.value).success;
 }
 
 /** Inside a stream, Google sends only a code. These are the statuses its docs give them. */
@@ -151,7 +171,8 @@ function toReadError(thrown: unknown, signal: AbortSignal, asked: boolean): Read
   const { status } = error;
   if (status === undefined) return new ReadError("no_connection", "lost the connection to Gemini");
   const name = error.error?.error?.code ?? error.error?.code;
-  const detail = `Gemini said ${status}${typeof name === "string" && name ? ` ${name}` : ""}`;
+  // This goes into the log. So only a word that looks like a code, and never text that could have the photo in it.
+  const detail = `Gemini said ${status}${typeof name === "string" && /^[a-z_]{1,40}$/.test(name) ? ` ${name}` : ""}`;
   if (isDailyLimit(error)) return new ReadError("daily_limit", detail);
   if (status === 504) return new ReadError("too_slow", detail);
   if (status === 429 || status >= 500) return new ReadError("busy", detail);
