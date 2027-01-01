@@ -71,7 +71,7 @@ export class SignReadError extends Error {
 const TIMEOUT_MS = 600_000; // gemini-helium took 162 s on a simple sign.
 const BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 32_000];
 const LONGEST_WAIT_MS = 120_000;
-// Busy answers seem to count toward the daily limit, which is only 20 for gemini-3.8-flash on the free tier.
+// Busy answers seem to count toward the daily limit. On the free tier that is only 20 for gemini-3.8-flash and gemini-helium.
 const BUSY_RETRIES = 1;
 
 const callGemini: CreateFn = (request) =>
