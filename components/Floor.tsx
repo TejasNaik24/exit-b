@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { photoBox, project } from "@/lib/floor/camera";
 import { atDoor, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
 import { type FloorSign, signsOn } from "@/lib/floor/signs";
@@ -8,6 +8,8 @@ import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types
 import { reachedAt } from "@/lib/floor/wave";
 import { dipAt } from "@/lib/motion/dip";
 import { createDirector, type Director, type Frame } from "@/lib/motion/director";
+import { grip } from "@/lib/motion/grip";
+import { createHand, type Hand, type HandStep } from "@/lib/motion/hand";
 import type { Plan } from "@/lib/motion/ways";
 import { fitLook, type Look } from "@/lib/scene/look";
 import { useTheater } from "./FloorTheater";
@@ -16,6 +18,9 @@ import { useTheater } from "./FloorTheater";
 export type Wish = { isBlocked: boolean; noStairs: boolean };
 
 export type Says = Wish & { isClosed: boolean };
+
+/** For buttons that turn and zoom it, like the keys do. */
+export type FloorHandle = { move(to: HandStep): void };
 
 type Props = Partial<Wish> & {
   /** For another map, give the component another `key`. */
@@ -32,6 +37,11 @@ type Props = Partial<Wish> & {
   /** The step of the directions that is lit. */
   step?: number | null;
   view?: Partial<View>;
+  /** Whether people can turn and zoom it with a mouse, fingers and keys. If it's never set, the view stays as it is. */
+  canTurn?: boolean;
+  ref?: Ref<FloorHandle>;
+  /** Whether it's seen like in the beginning again, so there's nothing to reset. */
+  onTurned?: (isHome: boolean) => void;
   /** What a sign on the floor looks like. */
   children: (sign: FloorSign) => ReactNode;
   /** The signs stay inside this element, and the building inside its padding. */
@@ -48,8 +58,8 @@ const DOT = 26; // Pixels around where you stand that no sign may cover.
 
 /** The floor in 3D, as big as its space, with its signs. */
 export function Floor({
-  plan, photo, light, look, show = "floor", photoAt, isBlocked = false, noStairs = false, isFlat = false, step = null, view,
-  children, className, onReady, onBuilt, onSays,
+  plan, photo, light, look, show = "floor", photoAt, isBlocked = false, noStairs = false, isFlat = false, step = null, view, canTurn, ref,
+  children, className, onReady, onBuilt, onSays, onTurned,
 }: Props) {
   const theater = useTheater();
   const isOff = useSyncExternalStore(theater.subscribe, () => theater.state() === "off", () => false);
@@ -57,6 +67,7 @@ export function Floor({
   const layer = useRef<HTMLDivElement>(null);
   const sizes = useRef(new Map<string, Size>());
   const stage = useRef<{ director: Director; wake(): void } | null>(null);
+  const hand = useRef<Hand | null>(null);
   const [says, setSays] = useState<Says>({ isBlocked, noStairs, isClosed: isBlocked });
 
   const ways = noStairs ? plan.stepFree : plan.ways;
@@ -81,19 +92,21 @@ export function Floor({
     return { free, photo: photoAt ? rectOf(photoAt) : photoBox(plan.size, free), home, view: { ...home, zoom: view?.zoom ?? 1 } };
   });
 
-  /** Puts every sign next to its place. They stand once the walls do, and the wave has come by. */
-  const putUp = useEffectEvent((camera: Camera | null, screen: Size, { moment, isBuilt }: Frame, before: Placed[]): Placed[] => {
+  /** Puts every sign next to its place. They stand once the walls do, and the wave has come by. While it turns, only the most important ones. */
+  const putUp = useEffectEvent((camera: Camera | null, screen: Size, { moment, isBuilt }: Frame, before: Placed[], isTurning: boolean): Placed[] => {
     if (!camera) {
       for (const element of layer.current!.children) element.removeAttribute("data-up");
       return before;
     }
     const { start: you, doors } = plan.floor;
     const on = ({ x, y }: XY, height = 0) => project(camera, [x, height, y], screen);
-    const standing = moment.walls < 1 ? [] : signs.filter(({ id }) => sizes.current.has(id) && (isBuilt || moment.wave >= upAt.get(id)!));
-    const labels = standing.map(({ id, kind, letter, at, door }): Label => ({
+    const isMust = ({ kind, letter }: FloorSign) => kind === "you" || letter !== null;
+    const isThere = ({ id }: FloorSign) => sizes.current.has(id) && (isBuilt || moment.wave >= upAt.get(id)!);
+    const standing = moment.walls < 1 ? [] : signs.filter((sign) => isThere(sign) && (isMust(sign) || !isTurning));
+    const labels = standing.map((sign) => ({ ...sign, must: isMust(sign) })).map(({ id, kind, must, at, door }): Label => ({
       id,
       size: sizes.current.get(id)!,
-      must: kind === "you" || letter !== null,
+      must,
       ...(door === null ? { at: on(at, kind === "you" ? 0 : fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
     }));
     const dot = you && on(you);
@@ -129,22 +142,35 @@ export function Floor({
   });
 
   const tell = useEffectEvent((news: "ready" | "built") => (news === "ready" ? onReady : onBuilt)?.());
+  const tellTurned = useEffectEvent((isHome: boolean) => onTurned?.(isHome));
 
   useEffect(() => {
     const director = start();
     let frame = director.next(0);
     let before: Placed[] = [];
-    const told = { ready: false, built: false };
+    let seen: { camera: Camera; screen: Size } | null = null;
+    let isTurning = false;
+    const told = { ready: false, built: false, home: true };
     const { wake, leave } = theater.perform({
       play: { floor: plan.floor, photo, size: plan.size, light, wave: plan.wave, look: fitted },
       direct(_, passed) {
         frame = director.next(passed);
         const dim = fitted.dip * dipAt(frame.moment);
-        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim, ...aim(), again: frame.isMoving };
+        const aimed = aim();
+        const held = seen && hand.current?.next(passed, { ...seen, free: aimed.free });
+        isTurning = held ? !held.isCalm : false;
+        return {
+          moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim,
+          ...aimed, view: held?.view ?? aimed.view, again: frame.isMoving || Boolean(held?.isMoving),
+        };
       },
       drawn(camera, _, screen) {
-        before = putUp(camera, screen, frame, before);
+        seen = camera && { camera, screen };
+        before = putUp(camera, screen, frame, before, isTurning);
         listen(frame);
+        const isHome = hand.current?.isHome() ?? true;
+        if (isHome !== told.home) tellTurned(isHome);
+        told.home = isHome;
         if (!told.ready && camera) tell("ready");
         if (!told.built && frame.isBuilt) tell("built");
         told.ready ||= camera !== null;
@@ -167,6 +193,28 @@ export function Floor({
     director.light((step !== null && rest.way?.stretches[step]) || null);
     wake();
   }, [theater, plan, photo, light, fitted, show, rest, isFlat, step, view]);
+
+  const isTurnable = canTurn !== undefined;
+  const takeHand = useEffectEvent(() => {
+    const { width, depth } = plan.floor.straight;
+    return createHand({ home: aim().home, floor: { width, depth }, still: matchMedia("(prefers-reduced-motion: reduce)").matches });
+  });
+  useEffect(() => {
+    if (!isTurnable) return;
+    hand.current = takeHand();
+    return () => {
+      hand.current = null;
+    };
+  }, [plan, view, isTurnable]);
+  useEffect(() => {
+    if (canTurn && !isOff) return grip(space.current!, hand.current!, () => stage.current?.wake());
+  }, [plan, view, canTurn, isOff]);
+  useImperativeHandle(ref, () => ({
+    move(to) {
+      hand.current?.step(to);
+      stage.current?.wake();
+    },
+  }), []);
 
   // Without 3D there's nothing to wait for, so the page goes straight on to the words.
   const goOn = useEffectEvent(() => {
@@ -193,7 +241,7 @@ export function Floor({
   }, [signs]);
 
   return (
-    <div ref={space} className={className}>
+    <div ref={space} className={className} tabIndex={canTurn && !isOff ? 0 : undefined}>
       <div ref={layer} aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
         {signs.map((sign) => (
           <div key={sign.id} data-sign={sign.id} data-kind={sign.kind} className="absolute left-0 top-0 w-max not-data-up:invisible">

@@ -2,7 +2,7 @@ import type { Camera, Floor, Rect, Size, View, XY, XYZ } from "./types";
 
 // The angle over the height of the free space. So a phone and a computer see the same perspective.
 const LENS = (30 * Math.PI) / 180;
-const MAX_ZOOM = 6;
+export const MAX_ZOOM = 6;
 const CLOSEST = 1; // Floor units. Nothing gets closer to the camera than this.
 
 const dot = (p: XYZ, q: XYZ) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
@@ -114,14 +114,20 @@ export function zoomAt(view: View, factor: number, place: XY, { width, depth }: 
   const zoom = Math.min(MAX_ZOOM, Math.max(1, view.zoom * factor));
   if (zoom === 1) return { ...view, zoom };
   const k = zoom / view.zoom;
-  // It stays over the building, so zooming out always ends at seeing everything, without a jump.
-  const along = (axis: "x" | "y", size: number) => {
-    const now = view.focus[axis];
-    const focus = (place[axis] * (1 - 1 / k) + (now * (1 - 1 / view.zoom)) / k) / (1 - 1 / zoom);
-    return Math.min(Math.max(size, now), Math.max(Math.min(0, now), focus));
-  };
+  const along = (axis: "x" | "y", size: number) =>
+    over((place[axis] * (1 - 1 / k) + (view.focus[axis] * (1 - 1 / view.zoom)) / k) / (1 - 1 / zoom), view.focus[axis], size);
   return { ...view, zoom, focus: { x: along("x", width), y: along("y", depth) } };
 }
+
+/** Moves the floor, so that one place gets to where the other one is now. Not while everything is on the screen. */
+export function moveOver(view: View, from: XY, to: XY, { width, depth }: { width: number; depth: number }): View {
+  if (view.zoom === 1) return view;
+  const along = (axis: "x" | "y", size: number) => over(view.focus[axis] + (from[axis] - to[axis]) / (1 - 1 / view.zoom), view.focus[axis], size);
+  return { ...view, focus: { x: along("x", width), y: along("y", depth) } };
+}
+
+/** The focus stays over the building, so zooming out always ends at seeing everything, without a jump. */
+const over = (focus: number, now: number, size: number) => Math.min(Math.max(size, now), Math.max(Math.min(0, now), focus));
 
 /** The view that shows just these points, but never more than everything. */
 export function closeUp(points: XYZ[], all: XYZ[], view: View, screen: Size, free: Rect): View {
