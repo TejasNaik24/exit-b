@@ -4,7 +4,7 @@ import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandl
 import { photoBox, project } from "@/lib/floor/camera";
 import { atDoor, barrierBox, type Label, type Placed, placeLabels } from "@/lib/floor/labels";
 import { numbersOn } from "@/lib/floor/rooms";
-import { type FloorSign, signsOn } from "@/lib/floor/signs";
+import { type FloorSign, isMust, signsOn } from "@/lib/floor/signs";
 import type { Camera, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
 import { reachedAt } from "@/lib/floor/wave";
 import { dipAt } from "@/lib/motion/dip";
@@ -118,10 +118,9 @@ export function Floor({
     }
     const { start: you, doors } = plan.floor;
     const on = ({ x, y }: XY, height = 0) => project(camera, [x, height, y], screen);
-    const isMust = ({ kind, letter }: FloorSign) => kind === "you" || letter !== null;
     const isThere = ({ id }: FloorSign) => sizes.current.has(id) && (isBuilt || moment.wave >= upAt.get(id)!);
     const isBarred = moment.blockages.some(({ amount }) => amount > 0.5);
-    const standing = moment.walls < 1 ? [] : signs.filter((sign) => isThere(sign) && (isMust(sign) || sign.kind === "blocked" || !isTurning));
+    const standing = moment.walls < 1 ? [] : signs.filter((sign) => isThere(sign) && (isMust(sign) || !isTurning));
     const labels = standing.map((sign) => ({ ...sign, must: isMust(sign) })).map(({ id, kind, must, at, door }): Label => ({
       id,
       size: sizes.current.get(id)!,

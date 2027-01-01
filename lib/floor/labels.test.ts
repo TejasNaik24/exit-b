@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { planOf } from "../motion/ways";
+import { fitLook, GREY } from "../scene/look";
 import { findBackup } from "../sign/backup";
 import { ALL } from "../sign/fixtures/readings";
 import { findRoute, type Route } from "../sign/route";
@@ -7,6 +9,8 @@ import { closeUp, edgesOf, fitCamera, project } from "./camera";
 import { BARRIER, placeBlockage } from "./blockage";
 import { atDoor, barrierBox, placeLabels, type Label, type Placed } from "./labels";
 import { drawLine } from "./line";
+import { isMust, signsOn } from "./signs";
+import { INPUTS } from "./testing";
 import type { Floor, Rect, Size, View, XY, XYZ } from "./types";
 
 const FREE: Rect = { x: 0, y: 0, width: 600, height: 400 };
@@ -175,5 +179,24 @@ test.each(ALL)("$name: labels never touch, and you, A and B are always there", (
     });
     const missing = placed.filter(({ spot }, i) => labels[i].must && spot === null).map(({ id }) => id);
     expect(missing, `${screen.width}x${screen.height}, turned ${turn.toFixed(2)}`).toEqual([]);
+  }
+});
+
+// The barrier grows with the window, and its sign has to get over it.
+const WINDOWS = [[1280, 720], [1440, 900], [1728, 1117], [1920, 1080], [2560, 1440]] as const;
+const BLOCKED = INPUTS.map((input) => ({ name: input.name, plan: planOf(input) })).filter(({ plan }) => plan.ways.blocked.blockage?.onExit === false);
+
+test.each(BLOCKED)("$name: the sign at the barrier has a place in every window, however the floor is turned", ({ plan }) => {
+  const { floor, ways } = plan;
+  const { wallHeight } = fitLook(GREY, floor.halfWidth);
+  const signs = signsOn(plan, ways, true, true).filter(({ kind }) => kind !== "room");
+  for (const [width, height] of WINDOWS) for (const turn of TURNS) {
+    const [screen, free] = [{ width, height }, { x: 420, y: 72, width: width - 440, height: height - 100 }];
+    const camera = fitCamera(edgesOf(floor, wallHeight), { turn, tilt: 0.58, zoom: 1, focus: floor.start! }, screen, free);
+    const size = { you: { width: 54, height: 30 }, blocked: { width: 92, height: 34 }, exit: { width: 110, height: 36 }, place: { width: 110, height: 30 }, room: { width: 40, height: 18 } };
+    const placed = placeLabels(signs.map((sign) => ({
+      id: sign.id, size: size[sign.kind], must: isMust(sign), at: project(camera, [sign.at.x, sign.kind === "you" ? 0 : wallHeight, sign.at.y], screen),
+    })), { free, lines: [], before: [], keepClear: [barrierBox(ways.blocked.blockage!, floor.halfWidth, wallHeight, camera, screen)!] });
+    expect(placed.find(({ id }) => id === "blocked")!.spot, `${width}x${height}, turned ${turn.toFixed(2)}`).not.toBeNull();
   }
 });

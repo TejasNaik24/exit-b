@@ -32,3 +32,6 @@ export function signsOn({ sign, floor }: Plan, { a, b, blocked }: Ways, isBlocke
     label ? [{ id: `room ${i}`, kind: "room", text: label, letter: null, isClosed: false, at: floor.doors[i].at, door: i }] : []);
   return [...you, ...signs, ...rooms];
 }
+
+/** These have to be seen, also while the floor turns. So they may stand further away from their place. The others can be left out. */
+export const isMust = ({ kind, letter }: FloorSign) => kind === "you" || kind === "blocked" || letter !== null;
