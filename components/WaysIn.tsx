@@ -33,8 +33,8 @@ export function WaysIn({ onPhoto }: { onPhoto?(): void }) {
   const phone = usePhoneAddress();
   return (
     <div className="ways-to">
-      <div data-box className="both">
-        <section className="with-photo">
+      <div className="both">
+        <section data-box className="with-photo">
           <p className="pointer-coarse:hidden">{isOver ? "Drop it anywhere" : "Drop a photo here, paste it, or choose one."}</p>
           <div className="pointer-coarse:hidden"><PhotoInput onPhoto={open} className="slab">Choose a photo</PhotoInput></div>
           <div className="help not-pointer-coarse:hidden">
@@ -44,7 +44,7 @@ export function WaysIn({ onPhoto }: { onPhoto?(): void }) {
           <ProblemText />
           <p className="notice-photo">{NOTICES.photo}</p>
         </section>
-        <section className="with-phone pointer-coarse:hidden">
+        <section data-box className="with-phone pointer-coarse:hidden">
           <h2>Use your phone</h2>
           {phone === null ? <p>Exit B only runs on this computer right now, so a phone can’t open it. Once it’s online, there’s a code to scan here.</p> : (
             <>

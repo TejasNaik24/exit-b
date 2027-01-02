@@ -46,6 +46,8 @@
 
 .shelf { position: absolute; left: calc(530 * var(--p)); right: calc(72 * var(--p)); top: calc(774 * var(--p)); display: grid; grid-template-columns: auto auto auto; justify-content: space-between; justify-items: start; white-space: nowrap; }
 .shelf .plate { min-width: max-content; }
+/* As wide as the longer one of its two names, so the switch beside it stays where it is. */
+.shelf > .plate:last-child { min-width: max(214px, 236 * var(--p)); }
 .shelf > * { --turn: var(--turn-low); }
 
 .bottom { position: absolute; left: calc(72 * var(--p)); right: calc(72 * var(--p)); bottom: calc(12 * var(--p)); display: flex; justify-content: space-between; align-items: flex-end; gap: 2em; }

@@ -15,8 +15,8 @@ export function useBoxes(): [Rect[], RefCallback<HTMLElement>] {
       const next = parts.map((part): Rect => {
         const { x, y, width, height } = part.getBoundingClientRect();
         return { x: x - from.x, y: y - from.y, width, height };
-      });
-      if (next.some(({ width }) => width > 0)) setBoxes((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+      }).filter(({ width }) => width > 0); // What a phone or a computer doesn't show has no place.
+      if (next.length > 0) setBoxes((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     };
     const watcher = new ResizeObserver(measure);
     for (const part of parts) watcher.observe(part);

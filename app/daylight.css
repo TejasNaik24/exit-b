@@ -215,6 +215,8 @@ button[aria-pressed="true"] { cursor: default; } /* It's on already. */
 .switch:has(:checked) { background: var(--ink); color: #fff; }
 .switch:has(:checked) .rocker { background: #5d6f7b; }
 
+.with-photo > p:first-child { text-wrap: balance; }
+
 /* A print of a photo. It hangs close to the wall, so its shadow is short. */
 .print {
   --x: calc(cos(var(--turn)) * var(--p));
@@ -272,7 +274,7 @@ button[aria-pressed="true"] { cursor: default; } /* It's on already. */
 .sample:active .print { transform: none; }
 .sample .words { min-height: 30px; margin-top: calc(10 * var(--p)); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.28em; }
 
-.both { display: flex; gap: calc(72 * var(--p)); }
+.both { display: flex; align-items: start; gap: calc(72 * var(--p)); }
 .with-photo { flex: 1; display: grid; align-content: start; justify-items: start; gap: calc(22 * var(--p)); }
 .with-photo > p:first-child { font-size: calc(29 * var(--p)); line-height: 1.25; font-weight: 500; }
 .notice-photo { max-width: 34em; line-height: 1.4; }
