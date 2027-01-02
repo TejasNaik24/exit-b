@@ -21,8 +21,8 @@ export type Moment = {
   wave: number;
   /** How bright the wave is. */
   glow: number;
-  /** The lines to the exits. `from` and `to` are shares of their length. */
-  ways: { line: Line; from: number; to: number }[];
+  /** What is lit of the lines to the exits. `from` and `to` are shares of their length. A line can have two pieces. `back`: someone walks it the other way. */
+  ways: { line: Line; from: number; to: number; back?: boolean }[];
   blockages: { blockage: Blockage; amount: number }[];
   /** How far each exit is closed, by ID. */
   closed: Record<string, number>;

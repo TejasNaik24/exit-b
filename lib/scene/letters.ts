@@ -5,7 +5,7 @@ import type { Rect } from "../floor/types";
 /** As CSS writes them: `600` and `"Afacad", sans-serif`. */
 export type Font = { weight: string; family: string };
 
-const SIZE = 96; // Pixels for a font of height 1.
+const USUAL = 96; // Pixels for a font of height 1.
 const LINE = 1.15; // How high the box around a text is.
 const WIDEST = 1024;
 const APART = 4; // Pixels, so none shows up at the edge of another one.
@@ -19,23 +19,23 @@ export type Letters = {
   sizes: { width: number; height: number }[];
 };
 
-/** All texts in one picture, white on nothing. */
-export function lettersOf(texts: string[], { weight, family }: Font): Letters {
+/** All texts in one picture, white on nothing. `size` is how many pixels a font of height 1 gets. */
+export function lettersOf(texts: string[], { weight, family }: Font, size = USUAL): Letters {
   const canvas = document.createElement("canvas");
   const pen = canvas.getContext("2d")!;
-  const font = `${weight} ${SIZE}px ${family}`;
+  const font = `${weight} ${size}px ${family}`;
   pen.font = font;
-  const { boxes, width, height } = shelve(texts.map((text) => Math.ceil(pen.measureText(text).width) + 2), Math.ceil(SIZE * LINE), WIDEST);
+  const { boxes, width, height } = shelve(texts.map((text) => Math.ceil(pen.measureText(text).width) + 2), Math.ceil(size * LINE), WIDEST);
   Object.assign(canvas, { width, height });
   Object.assign(pen, { font, fillStyle: "#ffffff", textAlign: "center", textBaseline: "alphabetic" });
   texts.forEach((text, i) => {
     const { x, y, width, height } = boxes[i];
-    pen.fillText(text, x + width / 2, y + height / 2 + SIZE * baseline(pen, SIZE));
+    pen.fillText(text, x + width / 2, y + height / 2 + size * baseline(pen, size));
   });
   return {
     canvas,
     boxes: boxes.map((box) => ({ x: box.x / width, y: box.y / height, width: box.width / width, height: box.height / height })),
-    sizes: boxes.map((box) => ({ width: box.width / SIZE, height: box.height / SIZE })),
+    sizes: boxes.map((box) => ({ width: box.width / size, height: box.height / size })),
   };
 }
 
@@ -47,7 +47,7 @@ export function baseline(pen: CanvasRenderingContext2D, size: number): number {
 
 /** Waits until the font is there, so the numbers don't end up in another one. */
 export const fontIsThere = ({ weight, family }: Font, text: string): Promise<unknown> =>
-  Promise.race([document.fonts.load(`${weight} ${SIZE}px ${family}`, text), new Promise((done) => setTimeout(done, PATIENCE))]).catch(() => {});
+  Promise.race([document.fonts.load(`${weight} ${USUAL}px ${family}`, text), new Promise((done) => setTimeout(done, PATIENCE))]).catch(() => {});
 
 /** Places for boxes of the same height, row by row. */
 export function shelve(widths: number[], height: number, widest: number): { boxes: Rect[]; width: number; height: number } {

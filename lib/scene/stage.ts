@@ -12,6 +12,7 @@ import type { FloorNumber } from "../floor/rooms";
 import { layFlat, move, toFlat } from "../floor/straighten";
 import { stepsOf } from "../floor/stairs";
 import type { Blockage, Camera, Floor, FloorExit, Line, PaperLight, Rect, Size, View, Wall, Wave, XY, XYZ } from "../floor/types";
+import type { Stand } from "../motion/flight";
 import type { Moment } from "../motion/moment";
 import { createDaylight, type Daylight } from "./daylight";
 import { measureEdge } from "./edge";
@@ -35,6 +36,10 @@ export type Play = {
   /** The rooms' numbers, for a look that has a color for them. */
   numbers?: FloorNumber[];
   font?: Font;
+  /** For the night scene: every route that may get lit, the names of the two ways out by ID, and what stands beside each door. */
+  lines?: Line[];
+  exitNames?: Record<string, string>;
+  doorTexts?: (string | null)[];
 };
 
 export type Shot = {
@@ -52,6 +57,10 @@ export type Shot = {
   flow?: number;
   /** Where someone might be, on a map that doesn't say it. The dot is there then. */
   mark?: XY | null;
+  /** For the night scene: where someone stands who walks the way, and how far the camera is on its way down to there. */
+  walk?: { stand: Stand; share: number } | null;
+  /** Where the words are. While you walk, the picture is darker there. In CSS pixels. */
+  shade?: Rect | null;
 };
 
 export type Stage = {
