@@ -5,56 +5,38 @@ import sharp from "sharp";
 import type { Picture, XY } from "../lib/floor/types";
 import { readPhoto } from "../lib/photo/read";
 import { SAMPLES, type SampleId } from "../lib/samples";
+import { crop, rowsOf } from "../lib/sign/fixtures/crop";
 import { reading } from "../lib/sign/fixtures/readings";
-import { parseSign, type Point, type Sign, type SignReading } from "../lib/sign/schema";
+import { parseSign, type Sign, type SignReading } from "../lib/sign/schema";
 import { fail } from "./lib/env";
 
 // Builds public/samples from the photos in test-signs/ and the saved readings. Run `npm run get-signs` first.
 
 const LONGEST_SIDE = 1600;
 
-const SOURCES: Record<SampleId, { photo: string; reading: string; /** Share of the height to keep. */ keep: number }> = {
-  hotel: { photo: "01-japan-hotel.jpg", reading: "second/01", keep: 1 },
-  apartments: { photo: "02-us-apartments.jpg", reading: "second/02", keep: 1 },
-  // The bottom has a company's logo on it.
-  office: { photo: "12-swedish-office.png", reading: "second/12", keep: 0.735 },
+const SOURCES: Record<SampleId, { photo: string; reading: string }> = {
+  hotel: { photo: "01-japan-hotel.jpg", reading: "second/01" },
+  apartments: { photo: "02-us-apartments.jpg", reading: "second/02" },
+  office: { photo: "12-swedish-office.png", reading: "second/12" },
 };
-
-/** The same reading for a photo that lost its bottom. */
-function cut(sign: SignReading, keep: number): SignReading {
-  const move = ([y, x]: Point): Point => [Math.round((y / keep) * 10) / 10, x];
-  const corners = sign.mapCorners;
-  return {
-    ...sign,
-    mapCorners: corners && {
-      topLeft: move(corners.topLeft),
-      topRight: move(corners.topRight),
-      bottomRight: move(corners.bottomRight),
-      bottomLeft: move(corners.bottomLeft),
-    },
-    youAreHere: sign.youAreHere && move(sign.youAreHere),
-    nodes: sign.nodes.map((node) => ({ ...node, point: move(node.point) })),
-    doors: sign.doors.map((door) => ({ ...door, point: move(door.point) })),
-  };
-}
 
 async function build(id: SampleId) {
   const source = SOURCES[id];
   const path = join("test-signs", source.photo);
   if (!existsSync(path)) throw new Error(`${path} is missing. Run npm run get-signs first.`);
   const { autoOrient } = await sharp(path).metadata();
-  const height = Math.round(autoOrient.height * source.keep);
+  const { from, to } = rowsOf(id, autoOrient.height);
 
   // Upright, without camera data, and never enlarged.
   const whole = await sharp(path).autoOrient().toBuffer();
   const photo = await sharp(whole)
-    .extract({ left: 0, top: 0, width: autoOrient.width, height })
+    .extract({ left: 0, top: from, width: autoOrient.width, height: to - from })
     .toBuffer()
     .then((data) => sharp(data).resize({ width: LONGEST_SIDE, height: LONGEST_SIDE, fit: "inside", withoutEnlargement: true }))
     .then((image) => image.flatten({ background: "white" }).jpeg({ quality: 84, mozjpeg: true }))
     .then((image) => image.toBuffer({ resolveWithObject: true }));
 
-  const sign = parseSign(cut(reading(source.reading).reading, height / autoOrient.height));
+  const sign = parseSign(crop(reading(source.reading).reading, id, autoOrient.height));
   const thumb = await sharp(photo.data)
     .extract(aroundMap(sign, photo.info))
     .resize({ width: 480, height: 320 })

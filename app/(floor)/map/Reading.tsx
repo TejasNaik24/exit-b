@@ -31,7 +31,7 @@ export function Reading({ map, arrived: { now, parts, counts }, screen, holdPhot
   const isReading = stage === "reading";
   const isThinking = reading.step === "sending" || reading.step === "thinking";
   const found = countWords(counts).map((words) => words.join(" ")).join(", ");
-  const shape = { "--ratio": photo.size.width / photo.size.height, "--cut": sample?.cut ?? 0 } as CSSProperties;
+  const shape = { "--ratio": photo.size.width / photo.size.height } as CSSProperties;
   return (
     <>
       <header className="header">

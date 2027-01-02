@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { SAMPLES } from "../samples";
+import { rowsOf } from "../sign/fixtures/crop";
 import { ALL } from "../sign/fixtures/readings";
 import type { Sign } from "../sign/schema";
 import { boxAlong, cut, distance } from "./geometry";
@@ -131,4 +132,4 @@ export const HOTEL_DOORS: Record<string, [number, number]> = {
 
 /** A place of the hotel's photo on its floor. */
 export const inHotel = ([x, y]: [number, number], { straight }: { straight: Straight }, size: Size): XY =>
-  move(straight.toFloor, { x: (x / 1000) * size.width, y: (y / 1000) * size.height });
+  move(straight.toFloor, { x: (x / 1000) * size.width, y: (y / 1000) * 900 - rowsOf("hotel", 900).from });

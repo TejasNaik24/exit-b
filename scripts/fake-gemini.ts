@@ -6,6 +6,7 @@ import { googleEvents, type Timed } from "../lib/reading/fixtures/google";
 import { wordsIn, type GoogleEvent } from "../lib/reading/google";
 import { LIVE_RHYTHM } from "../lib/reading/liveRhythm";
 import { type Rhythm, stretch } from "../lib/reading/rhythm";
+import { crop } from "../lib/sign/fixtures/crop";
 import { ALL, reading } from "../lib/sign/fixtures/readings";
 import { fail } from "./lib/env";
 
@@ -150,8 +151,11 @@ function eventsFor(sign: string, mode: Mode, secondTry: boolean, rhythm: Rhythm)
   return events;
 }
 
+/** The hotel's photo in the app lost a strip at its top, so its saved reading has to lose it too. Height: the whole photo's. */
+const readingFor = (sign: string) => (reading(sign).name === "second/01-japan-hotel" ? crop(reading(sign).reading, "hotel", 900) : reading(sign).reading);
+
 function answerFor(sign: string, unusable: boolean) {
-  const { reading: saved } = reading(sign);
+  const saved = readingFor(sign);
   // The saved readings are older than `insideRoom`.
   const answer = Object.fromEntries(SIGN_KEYS.map((key) => [key, saved[key] ?? null]));
   // A hallway to a point that doesn't exist. Then the whole map can't be trusted.

@@ -83,7 +83,7 @@ describe("drawLine", () => {
     const { floor, a } = find("sample/apartments");
     const { points } = lineTo(floor, a)!;
     // Up through the door, and then left to the stairs. Measured on the photo.
-    const printed = [{ x: 475, y: 284 }, { x: 474, y: 266 }, { x: 460, y: 265 }].map((p) => move(floor.straight.toFloor, p));
+    const printed = [{ x: 475, y: 274 }, { x: 474, y: 256 }, { x: 460, y: 255 }].map((p) => move(floor.straight.toFloor, p));
     for (const p of printed) expect(gapBetween([p], points)).toBeLessThan(0.7);
   });
 

@@ -51,12 +51,18 @@ describe("the samples", () => {
     expect(waysOut("office", true)).toEqual(waysOut("office"));
   });
 
-  // The bottom of the office photo has a company's logo, so it's cut off and every point moves with it.
-  test("the cropped office gives the same directions as the whole one", () => {
-    const whole = reading("second/12");
-    expect(waysOut("office").a?.text).toBe(findRoute(whole.sign, whole.size)?.text);
-    expect(sizeOf("office")).toMatchObject({ width: 800, height: 416 });
-    for (const { point } of signOf("office").nodes) expect(point[0]).toBeLessThanOrEqual(1000);
+  // Two photos begin in the middle of a title, and the bottom of the office has a company's logo. That's cut off, and every point moves with it.
+  test.each([
+    ["hotel", "second/01", { width: 1600, height: 853 }],
+    ["apartments", "second/02", { width: 1024, height: 678 }],
+    ["office", "second/12", { width: 800, height: 416 }],
+  ] as const)("the cropped %s gives the same directions as the whole one", (id, name, size) => {
+    const whole = reading(name);
+    const a = findRoute(whole.sign, whole.size)!;
+    expect(waysOut(id).a?.text).toBe(a.text);
+    expect(waysOut(id).b?.text).toBe(findBackup(whole.sign, whole.size, a)?.text);
+    expect(sizeOf(id)).toMatchObject(size);
+    for (const { point: [y] } of [...signOf(id).nodes, ...signOf(id).doors]) expect(y >= 0 && y <= 1000).toBe(true);
   });
 
   test.each(SAMPLES)("$name: the pictures are upright, small enough and have no camera data", async ({ id, photo, thumb }) => {

@@ -72,15 +72,15 @@
 .rejected img { width: auto; height: auto; max-width: 100%; max-height: 100%; }
 
 /* ---------------------------------------------------------------- while Gemini reads */
-/* The photo is cut at the top, like on the first screen. What's below it moves up by as much. */
-.three, .large, .news { --lost: calc(var(--cut, 0) * min(1040 / var(--ratio, 1), 585)); }
+/* What's below the photo moves up when the photo isn't high. */
+.three, .news { --high: min(1040 / var(--ratio, 1), 585); }
 
-.three { position: absolute; left: calc(72 * var(--p)); top: calc((536 - var(--lost)) * var(--p)); font-size: max(16px, 20 * var(--p)); font-weight: 600; line-height: calc(51 * var(--p)); color: var(--quiet); }
+.three { position: absolute; left: calc(72 * var(--p)); top: calc(max(440, var(--high) - 49) * var(--p)); font-size: max(16px, 20 * var(--p)); font-weight: 600; line-height: calc(51 * var(--p)); color: var(--quiet); }
 .three [aria-current] { color: var(--ink); }
 .three span { line-height: 1.2; }
-.large { position: absolute; right: calc(72 * var(--p)); top: calc(104 * var(--p) - round(var(--lost) * var(--p), 1px)); width: calc(min(1040, 585 * var(--ratio)) * var(--p)); aspect-ratio: var(--ratio); }
+.large { position: absolute; right: calc(72 * var(--p)); top: calc(104 * var(--p)); width: calc(min(1040, 585 * var(--ratio)) * var(--p)); aspect-ratio: var(--ratio); }
 .fill { position: absolute; inset: 0; }
-.news { position: absolute; right: calc(72 * var(--p)); width: calc(max(760, min(1040, 585 * var(--ratio))) * var(--p)); top: calc((724 - var(--lost)) * var(--p)); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.4em 1em; font-size: calc(29 * var(--p)); line-height: 1.1; font-weight: 600; word-spacing: -0.06em; }
+.news { position: absolute; right: calc(72 * var(--p)); width: calc(max(760, min(1040, 585 * var(--ratio))) * var(--p)); top: calc((139 + var(--high)) * var(--p)); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.4em 1em; font-size: calc(29 * var(--p)); line-height: 1.1; font-weight: 600; word-spacing: -0.06em; }
 .time { font-variant-numeric: tabular-nums; }
 .slow { flex-basis: 100%; font-size: max(16px, 20 * var(--p)); font-weight: 500; word-spacing: 0; }
 

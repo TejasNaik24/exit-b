@@ -4,6 +4,7 @@ import { readPhoto } from "../photo/read";
 import { sample } from "../photo/testing";
 import { type GoogleEvent, wordsIn } from "../reading/google";
 import type { Recorded } from "../reading/rhythm";
+import { crop } from "../sign/fixtures/crop";
 import { reading } from "../sign/fixtures/readings";
 import { findRoute } from "../sign/route";
 import { parseSign } from "../sign/schema";
@@ -172,10 +173,10 @@ describe("exits", () => {
 describe("the way to the stairs", () => {
   /** The printed doorways, measured by hand: the middle of each gap, in pixels of the photo. */
   const DOORWAYS = [
-    { sample: "hotel", exit: "E1", at: { x: 462, y: 414 }, out: 180 },
-    { sample: "hotel", exit: "E2", at: { x: 1130, y: 774 }, out: 180 },
-    { sample: "apartments", exit: "E1", at: { x: 639, y: 313 }, out: 180 },
-    { sample: "apartments", exit: "E2", at: { x: 475, y: 283 }, out: -90 },
+    { sample: "hotel", exit: "E1", at: { x: 462, y: 367 }, out: 180 },
+    { sample: "hotel", exit: "E2", at: { x: 1130, y: 727 }, out: 180 },
+    { sample: "apartments", exit: "E1", at: { x: 639, y: 303 }, out: 180 },
+    { sample: "apartments", exit: "E2", at: { x: 475, y: 273 }, out: -90 },
   ];
   const turnBetween = (p: number, q: number) => Math.abs(Math.atan2(Math.sin(p - q), Math.cos(p - q)));
 
@@ -205,9 +206,9 @@ describe("the way to the stairs", () => {
       .map((words) => (words?.from === "answer" ? words.text : ""))
       .join("");
     const others = [
-      { sample: "hotel", sign: reading("first/01").sign },
-      { sample: "hotel", sign: parseSign(JSON.parse(live)) },
-      { sample: "apartments", sign: reading("first/02").sign },
+      { sample: "hotel", sign: crop(reading("first/01").sign, "hotel", 900) },
+      { sample: "hotel", sign: crop(parseSign(JSON.parse(live)), "hotel", 900) },
+      { sample: "apartments", sign: crop(reading("first/02").sign, "apartments", 688) },
     ] as const;
     for (const { sample: name, sign } of others) {
       const { pixels, photo } = await sample(name);
@@ -286,8 +287,8 @@ describe("printed walls", () => {
   // Gemini saw some of them up to 6 units away, and door 336 past the end of the hallway.
   test("every door of the hotel stands in its own gap, whichever reading it comes from", async () => {
     const { pixels, photo } = await sample("hotel");
-    const other = reading("first/01");
-    for (const { sign, size, picture } of [floorOf("sample/hotel"), { sign: other.sign, size: photo, picture: readPhoto(pixels, photo, other.sign) }]) {
+    const other = crop(reading("first/01").sign, "hotel", 900);
+    for (const { sign, size, picture } of [floorOf("sample/hotel"), { sign: other, size: photo, picture: readPhoto(pixels, photo, other) }]) {
       const floor = buildFloor(sign, size, picture);
       expect(floor.doors).toHaveLength(26);
       const wrong = floor.doors.flatMap(({ at }, i) => {

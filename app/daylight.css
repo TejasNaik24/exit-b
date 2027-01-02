@@ -226,7 +226,7 @@ button[aria-pressed="true"] { cursor: default; } /* It's on already. */
     calc(2 * var(--x)) calc(2 * var(--y)) 1px rgb(20 40 55 / 0.16), calc(5 * var(--x)) calc(5 * var(--y)) 3px rgb(20 40 55 / 0.14),
     calc(10 * var(--x)) calc(10 * var(--y)) 7px rgb(20 40 55 / 0.12), calc(16 * var(--x)) calc(16 * var(--y)) 13px rgb(20 40 55 / 0.1);
 }
-.print img { position: absolute; left: 0; bottom: 0; width: 100%; max-width: none; height: calc(100% / (1 - var(--cut, 0))); }
+.print img { position: absolute; left: 0; bottom: 0; width: 100%; max-width: none; height: 100%; }
 .photo {
   --x: calc(cos(var(--turn)) * var(--p));
   --y: calc(sin(var(--turn)) * var(--p));
@@ -267,7 +267,7 @@ button[aria-pressed="true"] { cursor: default; } /* It's on already. */
 .samples { font-weight: 600; white-space: nowrap; }
 .samples h2 { margin-bottom: calc(12 * var(--p)); font-size: max(16px, 20 * var(--p)); line-height: 1.3; font-weight: 500; }
 .sample { display: inline-block; margin-right: calc(22 * var(--p)); vertical-align: top; }
-.sample .print { height: calc(74 * var(--p)); aspect-ratio: calc(var(--ratio) / (1 - var(--cut))); transition: transform 200ms var(--settle); }
+.sample .print { height: calc(74 * var(--p)); aspect-ratio: var(--ratio); transition: transform 200ms var(--settle); }
 .sample:hover .print { transform: translateY(calc(-4 * var(--p))); }
 .sample:active .print { transform: none; }
 .sample .words { min-height: 30px; margin-top: calc(10 * var(--p)); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.28em; }
@@ -348,7 +348,6 @@ button[aria-pressed="true"] { cursor: default; } /* It's on already. */
 
 /* ---------------------------------------------------------------- what Gemini finds, on the photo */
 
-.photo, .found { clip-path: inset(calc(100% * var(--cut, 0)) -60px -60px); }
 .traced line { stroke: #fff; stroke-width: 2; stroke-linecap: square; }
 .traced { transition: opacity 400ms linear; }
 .traced[data-gone] { opacity: 0; }

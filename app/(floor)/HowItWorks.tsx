@@ -73,7 +73,7 @@ export function HowItWorks({ hotel, answers, isOn, isCovered, isPhoto, onPhoto, 
   const [says, setSays] = useState<Says>({ isBlocked: false, noStairs: false, isClosed: false });
   const other = useSampleFloor("office");
 
-  const { photo, cut } = findSample("hotel")!;
+  const { photo } = findSample("hotel")!;
   const isHotel = beat < NO_STAIRS || chosen === "hotel";
   const shown = isHotel ? hotel : other;
   const isReady = ready !== null;
@@ -118,15 +118,14 @@ export function HowItWorks({ hotel, answers, isOn, isCovered, isPhoto, onPhoto, 
   const lamps = exitLamps(beams, isLit ? exit : null);
   const more: Lamp[] = light && strip && pictureAt && ajar ? [light.wide, { name: "strip", beam: strip.beam, isOpen: isPhotoShown && !map && beat <= READING, within: besideDoor(ajar, pictureAt) }] : [];
   const style = isPhotoShown && ajar && pictureAt ? { "--turn": degrees(angleTo({ x: ajar.x, y: ajar.y + ajar.height / 2 }, { x: pictureAt.x + pictureAt.width / 2, y: pictureAt.y + pictureAt.height / 2 })), "--flow": "0deg" } as CSSProperties : turns;
-  const hidden = cut * (pictureAt?.height ?? 0);
 
   return (
     <section ref={holdPage} className="page story" data-way={order.now} data-before={order.before} data-dark={!isLit || undefined} style={style}>
       <div className="room" hidden={!isOn}>
         <div className="wall" />
-        <Wall lamps={[...lamps, ...more]} order={order} spot={light?.spot} photo={pictureAt && { ...pictureAt, y: pictureAt.y + hidden, height: pictureAt.height - hidden }} isDim={isPhotoShown} />
+        <Wall lamps={[...lamps, ...more]} order={order} spot={light?.spot} photo={pictureAt} isDim={isPhotoShown} />
         <span ref={holdAjar} className="doorway ajar" data-open={map ? "wide" : undefined} data-gone={!isPhotoShown || undefined} aria-hidden><i /></span>
-        <div ref={holdSlot} className="slot" style={{ "--cut": cut } as CSSProperties}>
+        <div ref={holdSlot} className="slot">
           <PhotoBox src={photo.src} size={photo} alt="The evacuation map of a hotel in Japan" parts={parts.slice(0, found)} lines={[]} isShown={isPhotoShown} hold={holdPhoto} className="absolute inset-0">
             {(on) => <Found parts={on.parts} />}
           </PhotoBox>

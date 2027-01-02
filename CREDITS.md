@@ -26,8 +26,8 @@ Three of them are in this repository as samples, because their licenses allow it
 
 | Folder | From | What we changed |
 |---|---|---|
-| `public/samples/hotel` | 01-japan-hotel.jpg by David McKelvey, CC BY 2.0 | Made smaller, compressed, camera data removed. A cropped copy as a thumbnail |
-| `public/samples/apartments` | 02-us-apartments.jpg by Payton Chung, CC BY 2.0 | Compressed, camera data removed. A cropped copy as a thumbnail |
+| `public/samples/hotel` | 01-japan-hotel.jpg by David McKelvey, CC BY 2.0 | A strip at the top cut off, made smaller, compressed, camera data removed. A cropped copy as a thumbnail |
+| `public/samples/apartments` | 02-us-apartments.jpg by Payton Chung, CC BY 2.0 | A strip at the top cut off, compressed, camera data removed. A cropped copy as a thumbnail |
 | `public/samples/office` | 12-swedish-office.png by Ryark.se, CC BY-SA 3.0 | The bottom quarter cut off, saved as JPEG. A cropped copy as a thumbnail. Our changed version is under the same license, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
 
 The app also draws them as 3D floors. Each folder's `reading.json` is what Gemini read from the photo.

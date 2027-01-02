@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { planOf } from "../motion/ways";
 import { readPhoto } from "../photo/read";
 import { sample } from "../photo/testing";
+import { crop } from "../sign/fixtures/crop";
 import { reading } from "../sign/fixtures/readings";
 import type { Sign } from "../sign/schema";
 import { firstWall } from "./doors";
@@ -41,7 +42,7 @@ describe("the hotel", () => {
 
   test("also with another reading of the same photo", async () => {
     const { pixels, photo } = await sample("hotel");
-    const { sign } = reading("first/01");
+    const sign = crop(reading("first/01").sign, "hotel", 900);
     const { count, wrong } = numbersIn({ sign, size: photo, picture: readPhoto(pixels, photo, sign) });
     expect(wrong).toEqual([]);
     expect(count).toBeGreaterThan(22);

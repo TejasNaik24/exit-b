@@ -3,6 +3,7 @@ import { distance } from "../floor/geometry";
 import { SAMPLE_INPUTS } from "../floor/testing";
 import { readPhoto } from "../photo/read";
 import { sample } from "../photo/testing";
+import { crop } from "../sign/fixtures/crop";
 import { reading } from "../sign/fixtures/readings";
 import { type Route, START_ID } from "../sign/route";
 import { type Plan, planOf, wishOf } from "./ways";
@@ -39,7 +40,7 @@ describe("the words and the floor", () => {
   // Another reading of the hotel's photo. It has door 318 a little behind you. Its printed gap is a little ahead.
   test("count the same doors, where the sign has them", async () => {
     const { pixels, photo } = await sample("hotel");
-    const { sign } = reading("first/01");
+    const sign = crop(reading("first/01").sign, "hotel", 900);
     const plan = planOf({ sign, size: photo, picture: readPhoto(pixels, photo, sign) });
     expect(plan.ways.a!.steps[0].text).toBe("Go right. Pass 2 doors on your left.");
     expect(plan.ways.a!.steps[0].passed.map(({ door }) => sign.doors[door].label)).toEqual(["318", "320"]);

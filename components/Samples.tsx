@@ -15,9 +15,9 @@ export function Samples() {
     const { map } = session.state();
     if (map?.sample?.id === id && (isInApp || map.by !== "live")) session.openSample(id);
   };
-  return SAMPLES.map(({ id, name, photo: { src, width, height }, cut }) => (
+  return SAMPLES.map(({ id, name, photo: { src, width, height } }) => (
     <Link key={id} href={`/map?sample=${id}`} className="sample" onNavigate={() => startOver(id)}>
-      <span className="print" style={{ "--ratio": width / height, "--cut": cut } as CSSProperties}>
+      <span className="print" style={{ "--ratio": width / height } as CSSProperties}>
         {/* eslint-disable-next-line @next/next/no-img-element -- The same file that opens with a click, so it's there already. */}
         <img src={src} alt="" width={width} height={height} />
       </span>

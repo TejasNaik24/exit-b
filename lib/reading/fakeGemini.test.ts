@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { MODES, startFakeGemini, type Mode } from "../../scripts/fake-gemini";
+import { crop } from "../sign/fixtures/crop";
 import { reading } from "../sign/fixtures/readings";
 import type { ReadEvent } from "./events";
 import { liveRead, ReadError } from "./live";
@@ -46,7 +47,7 @@ async function read(signal = new AbortController().signal, onEvent?: (event: Rea
 const types = (events: ReadEvent[]) => new Set(events.map(({ type }) => type));
 
 describe("each mode, as the app sees it", () => {
-  const { sign } = reading("second/01");
+  const sign = crop(reading("second/01").sign, "hotel", 900); // The hotel as the app has it.
 
   test.each<[Mode, object, number]>([
     ["ok", { floorLabel: sign.floorLabel, nodes: sign.nodes }, 1],

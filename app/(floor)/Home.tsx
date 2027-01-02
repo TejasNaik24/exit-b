@@ -32,7 +32,7 @@ export function Home({ answers }: { answers: Record<"hotel" | "office", Answers>
   const [isLit, setIsLit] = useState(false);
   const [isPhoto, setIsPhoto] = useState(true);
   useCut(!isInStory ? "top" : isPhoto ? "all" : "floor");
-  const { photo, cut } = findSample("hotel")!;
+  const { photo } = findSample("hotel")!;
   const nothing = noWayOut({ isBlocked: false, noStairs: false });
   return (
     <div className="home">
@@ -41,7 +41,7 @@ export function Home({ answers }: { answers: Record<"hotel" | "office", Answers>
         <Top hotel={hotel} answers={answers.hotel} isOn={!isInStory} isCovered={useIsReached(map, 0)} isLit={isLit} onLit={() => setIsLit(true)} />
         <section ref={holdMap} className="page cover passed">
           <div className="wall" />
-          <div className="whole" style={{ "--ratio": photo.width / photo.height, "--cut": cut } as CSSProperties}>
+          <div className="whole" style={{ "--ratio": photo.width / photo.height } as CSSProperties}>
             {/* eslint-disable-next-line @next/next/no-img-element -- The 3D floor needs exactly this file. */}
             <img src={photo.src} width={photo.width} height={photo.height} alt="An evacuation map on the wall of a hotel, with room numbers, a legend in Japanese and English, and small arrows at two exits" />
           </div>

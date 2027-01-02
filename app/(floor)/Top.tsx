@@ -72,7 +72,7 @@ export function Top({ hotel, answers, isOn, isCovered, isLit, onLit }: Props) {
   const order = useOrder(isLit ? exit : "dark");
   const lamps = exitLamps(beams, isLit ? exit : null);
 
-  const { photo, cut } = findSample("hotel")!;
+  const { photo } = findSample("hotel")!;
   const directions = (says.isBlocked ? answers.blocked : answers.normal)!;
   const { turn, big } = directions.steps[0];
   const arrow = <Arrow turn={turn} />;
@@ -86,7 +86,7 @@ export function Top({ hotel, answers, isOn, isCovered, isLit, onLit }: Props) {
       <div className="room" hidden={!isOn}>
         <div className="wall" />
         <Wall lamps={lamps} order={order} />
-        <div className="hangs" data-lifted={isLit || undefined} style={{ "--ratio": photo.width / photo.height, "--cut": cut } as CSSProperties}>
+        <div className="hangs" data-lifted={isLit || undefined} style={{ "--ratio": photo.width / photo.height } as CSSProperties}>
           <div className="print">
             {/* eslint-disable-next-line @next/next/no-img-element -- The 3D floor needs exactly this file. */}
             <img ref={holdPhoto} fetchPriority="high" src={photo.src} width={photo.width} height={photo.height} alt="A photo of an evacuation map on a wall" />

@@ -44,7 +44,7 @@
 .pitch .practice { width: 20.6em; margin-top: calc(12 * var(--p)); }
 
 /* The photo keeps its own colors, so the map on it is easy to see. It's as high as the building's place allows. */
-.hangs { --turn: var(--turn-high); --whole: calc(var(--ratio) / (1 - var(--cut))); --high: min(428, 800 / var(--whole)); position: absolute; right: 0; top: calc(84 * var(--p)); width: calc(var(--high) * var(--whole) * var(--p)); }
+.hangs { --turn: var(--turn-high); --high: min(428, 800 / var(--ratio)); position: absolute; right: 0; top: calc(84 * var(--p)); width: calc(var(--high) * var(--ratio) * var(--p)); }
 .hangs .print { height: calc(var(--high) * var(--p)); }
 .hangs img { transition: filter 900ms linear; }
 .hangs[data-lifted] img { filter: brightness(1.14); }
@@ -77,8 +77,8 @@
 
 /* You stand right in front of it, and it hangs in the shade. */
 /* All of the map fits into the window, and the words below it begin to show. */
-.whole { position: relative; z-index: -2; overflow: clip; aspect-ratio: calc(var(--ratio) / (1 - var(--cut))); max-height: calc(100vh - 110 * var(--p)); width: 100%; }
-.whole img { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(100% / (1 - var(--cut))); object-fit: cover; object-position: 50% 50%; }
+.whole { position: relative; z-index: -2; overflow: clip; aspect-ratio: var(--ratio); max-height: calc(100vh - 110 * var(--p)); width: 100%; }
+.whole img { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 50%; }
 /* Higher than the window, so behind it one floor can take the place of the other. */
 .passed { margin-top: -100vh; min-height: 120vh; }
 .passed .pair { padding-top: calc(44 * var(--p)); }
@@ -109,7 +109,7 @@
 
 .story .stand { position: fixed; top: calc(96 * var(--p)); height: calc(744 * var(--p)); }
 .story .floor { padding: calc(14 * var(--p)) calc(20 * var(--p)) calc(14 * var(--p)) calc(24 * var(--p)); }
-.slot { position: absolute; left: calc(640 * var(--p)); right: calc(72 * var(--p)); top: calc(230 * var(--p)); height: calc(410 * var(--p)); }
+.slot { position: absolute; left: calc(640 * var(--p)); right: calc(72 * var(--p)); top: calc(250 * var(--p)); height: calc(390 * var(--p)); }
 .story .ajar.doorway { --w: calc(88 * var(--p)); left: calc(508 * var(--p)); top: calc(340 * var(--p)); height: calc(190 * var(--p)); transition: opacity 200ms linear; }
 .story .ajar[data-gone] { opacity: 0; }
 

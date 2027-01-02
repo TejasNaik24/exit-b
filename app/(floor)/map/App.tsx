@@ -134,7 +134,6 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
     ...exitLamps(beams, stage === "floor" && !isDark ? exit : null),
     ...(light ? [light.wide] : []),
   ];
-  const cut = (map.sample?.cut ?? 0) * (photoAt?.height ?? 0);
   const style = photoAt && ajar && stage !== "floor" ? { "--turn": degrees(angleTo(middleOf(ajar), middleOf(photoAt))), "--flow": "0deg" } as CSSProperties : turns;
 
   return (
@@ -145,7 +144,7 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
       <div className="wall" />
       {reading.error ? <Wall lamps={[]} order={order} /> : (
         <>
-          <Wall lamps={lamps} order={order} spot={stage === "floor" ? null : light?.spot} photo={photoAt && stage !== "floor" ? { ...photoAt, y: photoAt.y + cut, height: photoAt.height - cut } : null} isDim={screen.isPhotoShown}>
+          <Wall lamps={lamps} order={order} spot={stage === "floor" ? null : light?.spot} photo={stage === "floor" ? null : photoAt} isDim={screen.isPhotoShown}>
             {photoAt && ajar && isReading && <Sweep photoAt={photoAt} ajar={ajar} began={map.began} isOpen={!corners && !isWhole} order={order} />}
           </Wall>
           <Spill lamps={lamps.slice(0, 2)} order={order} isGone={screen.isFlat || screen.isTurned} />
