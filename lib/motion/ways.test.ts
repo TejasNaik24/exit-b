@@ -91,5 +91,7 @@ test("what the floor shows says which of the four answers it is", () => {
   expect(wishOf(plan, plan.ways.blocked)).toEqual({ isBlocked: true, noStairs: false });
   // The hotel has no way out without stairs. Then nothing is blocked either, whatever was pressed before.
   expect(wishOf(plan, plan.stepFree.blocked)).toEqual({ isBlocked: false, noStairs: true });
-  expect(wishOf(plan, { ...plan.ways.normal })).toBeNull();
+  // Someone who walks it may have a piece to go back first.
+  expect(wishOf(plan, { ...plan.ways.blocked, join: 3 })).toEqual({ isBlocked: true, noStairs: false });
+  expect(wishOf(plan, { ...plan.ways.normal, way: null })).toBeNull();
 });

@@ -152,7 +152,7 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
 }
 
 const isSame = (p: Rest, q: Rest) =>
-  p.way === q.way && p.exit === q.exit && p.blockage === q.blockage && p.closed === q.closed && p.unusable === q.unusable;
+  p.way === q.way && p.exit === q.exit && p.blockage === q.blockage && p.closed === q.closed && p.unusable === q.unusable && p.lead === q.lead && p.join === q.join;
 
 /** A share that runs to its goal at a steady speed, so it can turn around at any time. */
 function slider(ms: number) {

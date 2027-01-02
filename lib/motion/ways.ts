@@ -46,10 +46,13 @@ export type Plan = {
   stepFree: Ways;
 };
 
+/** Someone who walks it may see the barrier at another place, and have a piece to go back. It's still the same answer. */
+const isAbout = (p: Rest, q: Rest) => p.way === q.way && p.exit === q.exit && p.closed === q.closed && p.unusable === q.unusable;
+
 /** Which of the four answers the floor shows. null for anything that isn't one of them. */
 export function wishOf({ ways, stepFree }: Plan, shown: Rest): Wish | null {
-  const found = [ways, stepFree].find(({ normal, blocked }) => shown === normal || shown === blocked);
-  return found ? { isBlocked: shown !== found.normal, noStairs: found === stepFree } : null;
+  const found = [ways, stepFree].find(({ normal, blocked }) => isAbout(shown, normal) || isAbout(shown, blocked));
+  return found ? { isBlocked: !isAbout(shown, found.normal), noStairs: found === stepFree } : null;
 }
 
 export function planOf({ sign: read, size, picture }: { sign: Sign; size: Size; picture: Picture | null }): Plan {

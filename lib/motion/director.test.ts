@@ -150,7 +150,7 @@ describe("createDirector", () => {
     pass(director, 500);
     director.go(blocked);
     expect(director.next(0).moment).toEqual(atRest(normal));
-    expect(pass(director, 2000).moment).toEqual(atRest(blocked));
+    expect(pass(director, 4000).moment).toEqual(atRest(blocked));
   });
 
   test("the words change once the new line is on its way, not when the button is pressed", () => {
@@ -166,7 +166,7 @@ describe("createDirector", () => {
     director.go(blocked);
     expect(pass(director, 300).says).toBe(normal);
     director.go(normal);
-    for (let ms = 0; ms < 2000; ms += 100) expect(pass(director, 100).says).toBe(normal);
+    for (let ms = 0; ms < 4000; ms += 100) expect(pass(director, 100).says).toBe(normal);
   });
 
   test("says when the shot is over", () => {
@@ -256,7 +256,7 @@ describe("createDirector", () => {
       below.go(blocked);
       below.seek(SHOT_MS);
       expect(below.next(0).isBuilt).toBe(true);
-      expect(scroll(below, SHOT_MS, 2000).moment).toEqual(atRest(blocked));
+      expect(scroll(below, SHOT_MS, 4000).moment).toEqual(atRest(blocked));
     });
 
     test("a wheel that jumps doesn't make the floor jump", () => {
@@ -276,16 +276,16 @@ describe("createDirector", () => {
 
     test("at the end the floor stands, and the buttons work", () => {
       const director = createDirector(shot);
-      expect(scroll(director, SHOT_MS, 2000)).toMatchObject({ moment: atRest(normal), isBuilt: true });
+      expect(scroll(director, SHOT_MS, 4000)).toMatchObject({ moment: atRest(normal), isBuilt: true });
       director.go(blocked);
-      expect(scroll(director, SHOT_MS, 2000)).toMatchObject({ moment: atRest(blocked), says: blocked });
+      expect(scroll(director, SHOT_MS, 4000)).toMatchObject({ moment: atRest(blocked), says: blocked });
     });
 
     test("scrolled back up from the blocked floor, it shows the shot. Down again, it's blocked again", () => {
       const director = createDirector(shot);
-      scroll(director, SHOT_MS, 2000);
+      scroll(director, SHOT_MS, 4000);
       director.go(blocked);
-      scroll(director, SHOT_MS, 2000);
+      scroll(director, SHOT_MS, 4000);
       expect(scroll(director, 2000, 1000)).toMatchObject({ moment: buildAt(2000, shot), says: normal, isBuilt: false });
       expect(scroll(director, SHOT_MS, 4000)).toMatchObject({ moment: atRest(blocked), says: blocked });
     });

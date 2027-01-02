@@ -29,7 +29,7 @@ function numbers(moment: Moment): Record<string, number> {
   const { drawn, you, lift, straight, tilt, walls, wave, glow } = moment;
   return {
     drawn, you, lift, straight, tilt, walls, wave, glow,
-    ...Object.fromEntries(moment.ways.map((way) => [`way ${name(way)}`, way.to])),
+    ...moment.ways.reduce<Record<string, number>>((sum, way) => ({ ...sum, [`way ${name(way)}`]: (sum[`way ${name(way)}`] ?? 0) + way.to - way.from }), {}),
     ...Object.fromEntries(moment.blockages.map(({ amount }, i) => [`blockage ${i}`, amount])),
     ...Object.fromEntries(Object.entries(moment.closed).map(([id, value]) => [`closed ${id}`, value])),
     ...Object.fromEntries(Object.entries(moment.light).map(([id, value]) => [`light ${id}`, value])),
@@ -113,36 +113,86 @@ describe("settleAt", () => {
   const A = atRest(normal);
   const B = atRest(blocked);
 
-  test("the flip takes less than 2 seconds, and ends at Exit B", () => {
-    expect(settleMs(A, blocked)).toBeLessThan(2000);
-    expect(settleMs(A, blocked)).toBeGreaterThan(1000);
+  const MOST = 3400;
+
+  test("the flip takes about three seconds, and ends at Exit B", () => {
+    expect(settleMs(A, blocked)).toBeLessThan(MOST);
+    expect(settleMs(A, blocked)).toBeGreaterThan(2500);
     expect(settleAt(A, blocked, settleMs(A, blocked))).toEqual(B);
     expect(settleAt(A, blocked, Infinity)).toEqual(B);
     expect(settleAt(B, normal, settleMs(B, normal))).toEqual(A);
   });
 
-  test("in order: blocked, the line pulls back, A closes, a new line to B, the words change", () => {
+  const lit = (moment: Moment, line: typeof lineA) => moment.ways.filter((one) => one.line === line).reduce((sum, { from, to }) => sum + to - from, 0);
+
+  test("in order: blocked, the strip goes out, A closes, dark for a breath, a new strip to B, the words change, B's sign comes on", () => {
     const first = (isSo: (moment: Moment) => boolean) => {
       let ms = 0;
       while (!isSo(settleAt(A, blocked, ms))) ms += 5;
       return ms;
     };
-    const way = (moment: Moment, line: typeof lineA) => moment.ways.find((one) => one.line === line)?.to ?? 0;
     const order = [
-      first(({ blockages }) => blockages.some(({ amount }) => amount > 0.5)),
-      first((moment) => way(moment, lineA) < 0.5),
+      first(({ blockages }) => blockages.some(({ amount }) => amount > 0.9)),
+      first((moment) => lit(moment, lineA) < 0.5),
       first(({ closed }) => closed[exitA] > 0.5),
-      first((moment) => way(moment, lineB) > 0.1),
+      first((moment) => lit(moment, lineB) > 0.001),
       wordsChangeMs(A, blocked),
+      first(({ light }) => light[exitB] > 0.5),
     ];
     expect(order).toEqual([...order].sort((p, q) => p - q));
     expect(new Set(order).size).toBe(order.length);
+    const isDark = (ms: number) => { const { ways, light } = settleAt(A, blocked, ms); return ways.length === 0 && Object.keys(light).length === 0; };
+    const dark = Array.from({ length: 340 }, (_, i) => i * 10).filter(isDark).length * 10;
+    expect(dark).toBeGreaterThan(350);
+    expect(dark).toBeLessThan(700);
+  });
+
+  test("the strip goes out from what blocks it: back to you, and on to the exit", () => {
+    const share = blockage.along / lineA.length;
+    const during = settleAt(A, blocked, 800).ways;
+    expect(during).toHaveLength(2);
+    expect(during[0].from).toBe(0);
+    expect(during[0].to).toBeLessThan(share);
+    expect(during[1].from).toBeGreaterThan(share);
+    expect(during[1].to).toBe(1);
+  });
+
+  test("the strip comes back out to A the way it came, without anything blocking it", () => {
+    for (let ms = 0; ms < settleMs(B, normal); ms += 10) {
+      const { ways } = settleAt(B, normal, ms);
+      expect(ways.length).toBeLessThanOrEqual(1);
+      if (ways[0]) expect(ways[0].from).toBe(0);
+    }
+  });
+
+  describe("for someone who stands somewhere on the way", () => {
+    const fromHere: Rest = { ...blocked, lead: { line: lineA, from: 10, to: 0 }, join: 0 };
+    test("the new strip begins where they are, runs back, and only then along the new way", () => {
+      const end = settleMs(A, fromHere);
+      expect(settleAt(A, fromHere, end).ways).toEqual([
+        { line: lineA, from: 0, to: 10 / lineA.length, back: true },
+        { line: lineB, from: 0, to: 1 },
+      ]);
+      for (let ms = 0; ms < end; ms += 5) {
+        const { ways } = settleAt(A, fromHere, ms);
+        const back = ways.find((way) => way.back);
+        if (back) expect(back.to).toBeCloseTo(10 / lineA.length);
+        if (ways.some(({ line }) => line === lineB)) expect(back!.from).toBeCloseTo(0);
+      }
+    });
+    test("nothing jumps, and the piece back goes out when they leave", () => {
+      const there = atRest(fromHere);
+      for (const [from, to] of [[A, fromHere], [there, blocked], [there, normal]] as const) {
+        for (let ms = 0; ms < settleMs(from, to); ms++) expect(biggestStep(settleAt(from, to, ms), settleAt(from, to, ms + 1))).toBeLessThan(0.02);
+        expect(settleAt(from, to, Infinity)).toEqual(atRest(to));
+      }
+    });
   });
 
   test("the light of the old exit goes out with its door. Only then the next one comes on, with its line", () => {
     for (const [from, to, old, next, line] of [[A, blocked, exitA, exitB, lineB], [B, normal, exitB, exitA, lineA]] as const) {
       let darkest = 1;
-      for (let ms = 0; ms < 2000; ms += 5) {
+      for (let ms = 0; ms < MOST; ms += 5) {
         const { light, closed, ways } = settleAt(from, to, ms);
         const [going, coming] = [light[old] ?? 0, light[next] ?? 0];
         expect(Math.min(going, coming)).toBe(0);
@@ -172,29 +222,31 @@ describe("settleAt", () => {
       let last: Rest = normal;
       for (let press = 0; press < 5; press++) {
         last = rests[Math.floor(random() * rests.length)];
-        const ms = random() * 900;
+        const ms = random() * 1800;
         const before = now;
-        expect(biggestStep(settleAt(before, last, 0), before)).toBe(0);
+        expect(biggestStep(settleAt(before, last, 0), before)).toBeLessThan(1e-9);
         now = settleAt(before, last, ms);
       }
-      expect(settleMs(now, last)).toBeLessThan(2000);
+      expect(settleMs(now, last)).toBeLessThan(MOST);
       expect(settleAt(now, last, settleMs(now, last))).toEqual(atRest(last));
     }
   });
 
   test("an old line is gone before a new one starts", () => {
     for (const [from, to] of [[A, blocked], [B, normal]] as const) {
-      for (let ms = 0; ms < 2000; ms += 5) expect(settleAt(from, to, ms).ways.length).toBeLessThanOrEqual(1);
+      for (let ms = 0; ms < MOST; ms += 5) expect(new Set(settleAt(from, to, ms).ways.map(({ line }) => line)).size).toBeLessThanOrEqual(1);
     }
   });
 
-  test("pressed again while the line pulls back, it just comes back out", () => {
-    const half = settleAt(A, blocked, 500);
-    expect(half.ways[0].line).toBe(lineA);
+  test("pressed again while the strip goes out, it just comes back", () => {
+    const half = settleAt(A, blocked, 750);
+    expect(half.ways.map(({ line }) => line)).toEqual([lineA, lineA]);
     const share = half.ways[0].to;
     expect(share).toBeGreaterThan(0.1);
-    expect(settleAt(half, normal, 60).ways).toEqual([{ line: lineA, from: 0, to: expect.any(Number) }]);
-    expect(settleAt(half, normal, 60).ways[0].to).toBeGreaterThan(share);
+    const later = settleAt(half, normal, 200).ways;
+    expect(later[0]).toMatchObject({ line: lineA, from: 0 });
+    expect(later[0].to).toBeGreaterThan(share);
+    expect(later[1]).toEqual(half.ways[1]);
   });
 });
 
