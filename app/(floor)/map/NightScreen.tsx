@@ -154,5 +154,5 @@ function More({ map: { sample, by, floor }, screen, newMap }: Pick<Props, "map" 
   );
 }
 
-/** What stands on the floor itself. The signs over the exits are part of the building. */
-export const NightTag = ({ text, kind }: { text: string; kind: string }) => <span className="n-tag" data-kind={kind}>{text}</span>;
+/** What stands on the floor itself. In 3D, the signs over the exits are part of the building. */
+export const NightTag = ({ text, kind, letter, isOn }: { text: string; kind: string; letter: "A" | "B" | null; isOn: boolean }) => <span className="n-tag" data-kind={kind} data-on={(letter !== null && isOn) || undefined}>{text}</span>;

@@ -192,7 +192,8 @@ export function createWalk({ half, eye, still }: { half: number; eye: number; st
       isAuto = false;
       const last = legs[legs.length - 1];
       const before = total() - long(last);
-      goal = step >= way.stretches.length - 1 ? total() : clamp(before + Math.max(0, way.stretches[step][0] + (step > 0 ? 0.3 * half : 0) - last.from));
+      // The last turn can be right at the exit. Then it's a little before the end, or it would be the end.
+      goal = step >= way.stretches.length - 1 ? total() : clamp(Math.min(total() - 0.5 * half, before + Math.max(0, way.stretches[step][0] + (step > 0 || legs.length > 1 ? 0.3 * half : 0) - last.from)));
     },
     here() {
       const found = legAt(clamp(far + (speed * TAU_MS) / 1000));

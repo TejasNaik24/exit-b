@@ -82,6 +82,8 @@ body:has([data-night]) { background: #050709; }
 .n-tag { display: block; padding: 4px 8px 2px; font-size: max(13px, 15 * var(--p)); line-height: 1.15; font-weight: 700; white-space: nowrap; color: var(--white); }
 .n-tag[data-kind="you"] { background: var(--white); color: #0a0d0f; border-radius: 2px; }
 .n-tag[data-kind="blocked"] { background: #ff4433; color: #140302; border-radius: 2px; }
+.n-tag[data-kind="exit"] { background: var(--dark); color: #87929a; border-radius: 2px; }
+.n-tag[data-on] { background: #1fd873; color: #02130a; }
 .n-tag:is([data-kind="place"], [data-kind="room"]) { font-weight: 500; color: var(--soft); }
 
 [data-night] .n-photo { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 24px; background: rgb(5 7 9 / 0.94); }

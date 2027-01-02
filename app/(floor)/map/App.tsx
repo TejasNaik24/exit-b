@@ -145,7 +145,7 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
       <main ref={page} data-night>
         <div className="n-stand">
           <Floor {...screen.floor} isFlat={false} ref={hand} look={NIGHT} view={VIEW} isNight words={words} hasBlockedSign className="n-floor data-asking:cursor-crosshair">
-            {(sign) => <NightTag {...sign} />}
+            {(sign) => <NightTag {...sign} isOn={sign.letter === screen.directions?.letter} />}
           </Floor>
         </div>
         <NightScreen map={map} screen={screen} holdWords={setWords} newMap={newMap} reset={() => hand.current?.move("home")} />

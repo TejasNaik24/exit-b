@@ -117,6 +117,20 @@ describe("the walk", () => {
     expect(seen).toEqual(["0 false", "0 true", "1 false", "1 true", "2 false", "3 false"]);
   });
 
+  test("without movement, the steps lead on from the way back too", () => {
+    const walk = createWalk({ half, eye: 2.9, still: true });
+    walk.start(normal);
+    walk.goTo(1);
+    walk.next(16);
+    walk.turn(fromHere(blocked, walk.here()!, half), 1100);
+    expect(walk.next(16)).toMatchObject({ isBack: true });
+    const seen = [0, 1, 2, 3].map((step) => {
+      walk.goTo(step);
+      return walk.next(16);
+    });
+    expect(seen.map(({ step, isBack }) => [step, isBack])).toEqual([[0, false], [1, false], [2, false], [3, false]]);
+  });
+
   test("a push or a step takes over, and then it waits", () => {
     const walk = make();
     walk.start(normal);

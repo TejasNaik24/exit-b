@@ -24,7 +24,7 @@ import { createWalk, fromHere, type Walk } from "@/lib/motion/walk";
 import { type Plan, type Says, type Wish, wishOf } from "@/lib/motion/ways";
 import { fitLook, type Look } from "@/lib/scene/look";
 import { NOTICES, WALK } from "@/lib/words";
-import { useTheater } from "./FloorTheater";
+import { useIsFlat, useTheater } from "./FloorTheater";
 
 export type { Says, Wish };
 
@@ -109,6 +109,7 @@ export function Floor({
   isNight = false, words, isWalking = false, walkTo = null, onWalk,
 }: Props) {
   const theater = useTheater();
+  const isPlan = useIsFlat();
   const space = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const sizes = useRef(new Map<string, Size>());
@@ -153,9 +154,9 @@ export function Floor({
   ], [plan, numbers, fitted]);
   const signs = useMemo(() => {
     const all = signsOn(plan, says.noStairs ? plan.stepFree : plan.ways, says.isClosed, hasBlockedSign);
-    const shown = all.filter(({ kind }) => !(kind === "room" && numbers.length > 0) && !(kind === "exit" && isNight));
+    const shown = all.filter(({ kind }) => !(kind === "room" && numbers.length > 0) && !(kind === "exit" && isNight && !isPlan));
     return [...(isAsking ? [youAt({ x: 0, y: 0 })] : []), ...shown];
-  }, [plan, says, hasBlockedSign, numbers, isAsking, isNight]);
+  }, [plan, says, hasBlockedSign, numbers, isAsking, isNight, isPlan]);
   /** Without any way out that works, both exits still have their doorways, and those are shut. */
   const isDoorway = ({ id, letter }: Pick<FloorSign, "id" | "letter">) =>
     hasDoorways && (letter !== null || (says.noStairs && !plan.stepFree.a && [plan.ways.a, plan.ways.b].some((way) => way?.destination.id === id)));
@@ -177,8 +178,8 @@ export function Floor({
     const { all, free: inside } = spacesOf(space.current!);
     const home: View = { ...HOME, focus: plan.floor.start ?? HOME.focus, ...view, zoom: 1 };
     const shade = words ? rectOf(words) : null;
-    const key = JSON.stringify([inside, shade]);
-    if (shade && roomy.current?.key !== key) roomy.current = { key, free: roomFor(plan.floor, home, heightsOf(plan.floor.halfWidth).low, { width: all.width, height: all.height }, inside, shade) };
+    const key = JSON.stringify([inside, shade, isPlan]);
+    if (shade && roomy.current?.key !== key) roomy.current = { key, free: roomFor(plan.floor, isPlan ? { ...home, tilt: 0 } : home, heightsOf(plan.floor.halfWidth).low, { width: all.width, height: all.height }, inside, shade) };
     const free = shade ? roomy.current!.free : inside;
     return { free, shade, photo: photoAt ? rectOf(photoAt) : photoBox(plan.size, free), home, view: { ...home, zoom: view?.zoom ?? 1 } };
   });
