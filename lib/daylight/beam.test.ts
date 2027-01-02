@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Rect, XY } from "../floor/types";
-import { awayFrom, type Beam, beamFrom, cornersOf, doorOf, nearest, ONE_WAY, pixelOf, stripAt } from "./beam";
+import { awayFrom, type Beam, beamFrom, cornersOf, doorOf, FIRST_WAY, nearest, ONE_WAY, pixelOf, stripAt } from "./beam";
 
 const DEGREE = Math.PI / 180;
 /** Whether a place is between the two edges of the light. */
@@ -56,10 +56,22 @@ describe("the strip of light while Gemini thinks", () => {
   const at = (ms: number) => stripAt(photo, ajar, ms);
   test("comes out of the door", () => expect(at(0).post).toEqual({ x: 176, y: 276 }));
   test("goes one way, and then back the same way", () => {
-    expect(at(ONE_WAY / 2).angle).toBeLessThan(at(0).angle);
-    expect(at(ONE_WAY * 1.5).angle).toBeCloseTo(at(ONE_WAY / 2).angle);
-    expect(at(ONE_WAY * 2).angle).toBeCloseTo(at(0).angle);
-    expect([at(0).isBack, at(ONE_WAY * 1.5).isBack]).toEqual([false, true]);
+    const [start, top] = [at(0).angle, at(FIRST_WAY).angle];
+    expect(top).toBeLessThan(start);
+    expect(at(FIRST_WAY + ONE_WAY / 2).angle).toBeCloseTo((start + top) / 2);
+    expect(at(FIRST_WAY + ONE_WAY).angle).toBeCloseTo(start);
+    expect(at(FIRST_WAY + 2 * ONE_WAY).angle).toBeCloseTo(top);
+    expect([at(0).isBack, at(FIRST_WAY - 1).isBack, at(FIRST_WAY + 1).isBack]).toEqual([false, false, true]);
+  });
+  // The real reading of the hotel thought for 5.6 seconds. Each printed line shows once the light gets there, so by then it has to be past most of them.
+  test("is fast enough for a real reading", () => {
+    const [start, top] = [at(0).angle, at(FIRST_WAY).angle];
+    expect((at(5600).angle - start) / (top - start)).toBeGreaterThan(0.9);
+    // The lowest walls of the hotel, where they are on this photo.
+    expect(at(1500).lead).toBeLessThan(Math.atan2(560 - 276, 1000 - 176));
+  });
+  test("never jumps", () => {
+    for (let ms = 0; ms < FIRST_WAY + 2 * ONE_WAY; ms += 16) expect(Math.abs(at(ms + 16).angle - at(ms).angle)).toBeLessThan(0.2 * DEGREE);
   });
   test("always lies on the photo", () => {
     for (let ms = 0; ms <= 4 * ONE_WAY; ms += 1000) {

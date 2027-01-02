@@ -35,7 +35,7 @@ const WAY_OUT = 3;
 const BLOCKED = 4;
 const NO_STAIRS = 5;
 
-const STRIP_MS = 19_000; // Where the strip of light rests on the photo, before Gemini reads it.
+const STRIP_MS = 2200; // Where the strip of light rests on the photo, before Gemini reads it.
 const LONG = 2; // A building that is more than twice as long as it's deep has smaller doorways.
 const NO_STEP_FREE = noWayOut({ isBlocked: false, noStairs: true });
 

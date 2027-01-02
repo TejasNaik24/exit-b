@@ -80,6 +80,8 @@ export function beamFrom(door: Door, places: Rect[], p: number): Beam {
 /** Where shadows fall, when the light comes out of this door: away from it. */
 export const awayFrom = (door: Door, { x, y, width, height }: Rect) => angleTo(middleOf(door), { x: x + width / 2, y: y + height / 2 });
 
+/** The first way over the photo is quick, because a real reading can be done thinking after 5.6 seconds. After that it goes calmly. In ms. */
+export const FIRST_WAY = 7000;
 export const ONE_WAY = 30_000; // ms
 const AJAR = 4.6 * DEGREE;
 
@@ -88,18 +90,18 @@ export type Strip = { beam: Beam; post: XY; angle: number; lead: number; isBack:
 
 /**
  * There's no way out yet, but somewhere a door is ajar. Its light goes over the photo like the shadow of a sundial:
- * one way in half a minute, and back. It starts close to where maps usually are, because most readings take only ten seconds.
+ * once over all of it in a few seconds, and then slowly back and forth. It starts close to where maps usually are.
  */
 export function stripAt(photo: Rect, door: Rect, ms: number): Strip {
   const post = { x: door.x + door.width, y: door.y + door.height / 2 };
   const to = (x: number, y: number) => angleTo(post, { x, y });
-  const [low, high] = [to(photo.x + photo.width / 3, photo.y + photo.height), to(photo.x + photo.width, photo.y) - AJAR / 2];
-  const ways = ms / ONE_WAY;
-  const share = 1 - Math.abs((ways % 2) - 1);
+  const [low, high] = [to(photo.x + 0.6 * photo.width, photo.y + photo.height), to(photo.x + photo.width, photo.y) - AJAR / 2];
+  const later = ms - FIRST_WAY;
+  const share = later < 0 ? Math.sin(((ms / FIRST_WAY) * Math.PI) / 2) : (1 + Math.cos((later / ONE_WAY) * Math.PI)) / 2; // It slows down before it turns around.
   const angle = low + (high - low) * share;
   const posts = [-6, 6].map((off) => ({ x: post.x, y: post.y + off }));
   return {
-    post, angle, lead: angle - AJAR / 2, isBack: ways >= 1,
+    post, angle, lead: angle - AJAR / 2, isBack: later >= 0,
     beam: { left: posts[0], leftAngle: angle - AJAR / 2, right: posts[1], rightAngle: angle + AJAR / 2, half: 2.2 * photo.width, sill: [posts[1], posts[0]] },
   };
 }
