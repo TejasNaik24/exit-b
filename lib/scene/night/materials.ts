@@ -193,6 +193,7 @@ out vec2 vWord;
 out vec4 vBox;
 out vec3 vPlace, vNormal;
 out vec2 vWordSize;
+out float vHigh; // Where its middle is on the screen. 1 is the top edge.
 void main() {
   vAt = position.xy * size;
   vSize = size;
@@ -204,12 +205,15 @@ void main() {
   vNormal = cross(right, up);
   // Read from behind, the words still go from left to right.
   vWord = vec2(dot(vNormal, uEye - middle) < 0.0 ? -vAt.x : vAt.x, -vAt.y) / wordSize + 0.5;
+  vec4 held = see(middle);
+  vHigh = held.y / max(held.w, 0.001);
   gl_Position = size.x <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : see(at);
 }`,
   fragment: /* glsl */ `
 precision highp float;
 ${LIGHT}
 in vec2 vAt, vSize, vState, vWord, vWordSize;
+in float vHigh;
 in vec4 vBox;
 in vec3 vPlace, vNormal;
 out vec4 color;
@@ -234,6 +238,8 @@ void main() {
   } else {
     // Far away there are too many of them to read, so they come out of the dark one after another.
     float near = 1.0 - smoothstep(9.0, 17.0, distance(uEye, vPlace));
+    // And right above someone, they'd slide through the words at the top of the page.
+    near *= 1.0 - smoothstep(0.74, 0.84, vHigh);
     vec3 panel = 0.05 * lightAt(vPlace, normal) + vec3(0.006, 0.007, 0.009);
     color = vec4(mix(panel, vec3(0.5, 0.55, 0.58), word), 1.0) * uBlades * near;
   }
