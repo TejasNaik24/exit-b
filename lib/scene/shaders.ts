@@ -19,7 +19,7 @@ uniform vec4 uRegion;
 uniform sampler2D uSky, uSun0, uSun1, uSun2, uSun3;
 uniform vec4 uSuns;   // How much light comes from each.
 uniform vec2 uShade;  // How dark the sky's and the sun's shade gets.
-uniform float uWalls, uDim;
+uniform float uWalls;
 uniform sampler2D uDoor1, uDoor2, uDoor3; // The light that comes in through an exit.
 uniform float uDoorLight; // How strong it is.
 vec2 regionUv(vec2 at) { return (at - uRegion.xy) / uRegion.zw; }
@@ -36,7 +36,6 @@ float doorLight(vec2 at) {
   vec3 light = vec3(texture(uDoor1, uv).r, texture(uDoor2, uv).r, texture(uDoor3, uv).r);
   return min(1.0, uDoorLight * uWalls * dot(light, uSuns.yzw));
 }
-vec3 dimmed(vec3 color) { return color * (1.0 - 0.6 * uDim); }
 `;
 
 /** One box, drawn once for every wall. \`position\` goes from 0 to 1 along and up, and from -0.5 to 0.5 across. */
@@ -122,7 +121,7 @@ void main() {
   vec2 shade = shadeAt(vAt);
   vec3 floorColor = uFloor * ink * (1.0 - uShade.x * shade.x) * (1.0 - uShade.y * shade.y);
   floorColor = mix(floorColor, vec3(ink), doorLight(vAt));
-  color = vec4(dimmed(mix(raw, floorColor, uClean)), alpha);
+  color = vec4(mix(raw, floorColor, uClean), alpha);
 }`,
 };
 
@@ -143,8 +142,8 @@ in vec2 vUv;
 out vec4 color;
 uniform sampler2D uText;
 uniform vec3 uColor;
-uniform float uClean, uDim;
-void main() { color = vec4(uColor * (1.0 - 0.6 * uDim), texture(uText, vUv).a * uClean); }`,
+uniform float uClean;
+void main() { color = vec4(uColor, texture(uText, vUv).a * uClean); }`,
 };
 
 /** The soft shadow of the plate on the page. */
@@ -195,7 +194,7 @@ out vec4 color;
 uniform vec3 uFloor;
 uniform vec2 uToLight;
 ${LIGHT}
-void main() { color = vec4(dimmed(uFloor * (0.8 + 0.12 * dot(vOut, uToLight))), 1.0); }`,
+void main() { color = vec4(uFloor * (0.8 + 0.12 * dot(vOut, uToLight)), 1.0); }`,
 };
 
 export const walls = {
@@ -222,11 +221,11 @@ uniform vec3 uWall, uWallTop;
 uniform vec2 uToLight;
 ${LIGHT}
 void main() {
-  if (vNormal.y > 0.5) { color = vec4(dimmed(uWallTop), 1.0); return; }
+  if (vNormal.y > 0.5) { color = vec4(uWallTop, 1.0); return; }
   vec2 shade = shadeAt(vAt.xy + vNormal.xz * 0.4) * (1.0 - vAt.z);
   float sunlight = max(dot(vNormal.xz, uToLight), 0.0) * (1.0 - shade.y);
   float light = (0.84 + 0.16 * sunlight) * (1.0 - 0.8 * uShade.x * shade.x) * mix(0.93, 1.0, vAt.z);
-  color = vec4(dimmed(mix(uWall * light, vec3(1.0), doorLight(vAt.xy + vNormal.xz * 0.4) * (0.5 + 0.5 * max(dot(vNormal.xz, uToLight), 0.0)))), 1.0);
+  color = vec4(mix(uWall * light, vec3(1.0), doorLight(vAt.xy + vNormal.xz * 0.4) * (0.5 + 0.5 * max(dot(vNormal.xz, uToLight), 0.0))), 1.0);
 }`,
 };
 
@@ -321,17 +320,15 @@ void main() {
 const BAND = /* glsl */ `
 in vec2 seen, side, seenSide;
 in float walked, edge, strip;
-out float vWalked, vEdge, vHalf, vRim;
+out float vWalked, vEdge, vHalf;
 uniform float uStraight, uHalf, uLeast, uHeight;
-uniform float uRim; // An edge on both sides, in pixels.
 ${SCREEN}
 void main() {
   // Each strip lies a hair lower than the one before. So where two cross, only the first one shows.
   vec3 middle = vec3(mix(seen, position.xy, uStraight), uHeight - strip * 0.001).xzy;
   vec2 right = mix(seenSide, side, uStraight);
   float one = pixel(projectionMatrix * viewMatrix * vec4(middle, 1.0));
-  vRim = uRim * one;
-  vHalf = max(uHalf, 0.5 * uLeast * one) + vRim;
+  vHalf = max(uHalf, 0.5 * uLeast * one);
   vWalked = walked;
   vEdge = edge * (vHalf + 0.5 * one) / vHalf; // 1 is the edge. Half a pixel more is drawn, so it can be soft.
   gl_Position = projectionMatrix * viewMatrix * vec4(middle + vec3(right.x, 0.0, right.y) * vEdge * vHalf, 1.0);
@@ -341,9 +338,9 @@ void main() {
 export const way = {
   vertex: BAND,
   fragment: /* glsl */ `
-in float vWalked, vEdge, vHalf, vRim;
+in float vWalked, vEdge, vHalf;
 out vec4 color;
-uniform vec3 uColor, uRimColor;
+uniform vec3 uColor;
 uniform vec2 uShown;  // From where to where it's drawn, in floor units.
 uniform vec3 uStep;   // From, to, and how much everything else steps back.
 uniform float uRoom, uFlow, uOpacity;
@@ -354,17 +351,14 @@ void main() {
   if (vWalked < uShown.x || vWalked > uShown.y - back) discard;
   // While one step stands out, the rest is thin and has no arrows.
   float isWide = mix(1.0, inside(uStep.x - vWalked, 0.0) * inside(vWalked - uStep.y, 0.0), uStep.z);
-  float half_ = (vHalf - vRim) * mix(${THIN}, 1.0, isWide) + vRim;
+  float half_ = vHalf * mix(${THIN}, 1.0, isWide);
   float alpha = inside(back, half_) * uOpacity;
   // Arrows that run to the exit.
   float arrow = fract((vWalked + back - uFlow) / 6.0);
   vec3 tone = mix(uColor, mix(uColor, vec3(1.0), ${ARROW}), isWide * smoothstep(0.0, 0.05, arrow) * (1.0 - smoothstep(0.17, 0.22, arrow)));
   // From a room to the hallway it's dotted, because there's no hallway.
-  if (vWalked < uRoom && fract(vWalked / (3.0 * (vHalf - vRim))) > 0.55) discard;
-  // How far it is from here to the outside, at the sides and at the tip.
-  float deep = min(half_ - back, 0.7071 * (uShown.y - back - vWalked));
-  float isLine = vRim > 0.0 ? inside(-deep, -vRim) : 1.0;
-  color = vec4(mix(uRimColor, tone, isLine), alpha);
+  if (vWalked < uRoom && fract(vWalked / (3.0 * vHalf)) > 0.55) discard;
+  color = vec4(tone, alpha);
 }`,
 };
 
@@ -380,8 +374,8 @@ ${INSIDE}
 void main() { color = vec4(uColor, inside(abs(vEdge), 1.0) * uDrawn); }`,
 };
 
-/** Doors like on a plan. The quarter circle appears behind the door's handle while it swings open. */
-export const swing = {
+/** Steps, as lines on the floor. They come once the walls stand. */
+export const stairs = {
   vertex: BAND,
   fragment: /* glsl */ `
 in float vEdge, vWalked, vHalf;
@@ -390,7 +384,6 @@ uniform vec3 uColor;
 uniform float uOpen;
 ${INSIDE}
 void main() {
-  if (vWalked > uOpen) discard;
   color = vec4(uColor, inside(abs(vEdge), 1.0) * min(1.0, uOpen * 8.0));
 }`,
 };
@@ -462,12 +455,12 @@ in vec2 vAt;
 out vec4 color;
 uniform vec3 uColor;
 uniform vec2 uArea;
-uniform float uAmount, uDim;
+uniform float uAmount;
 ${INSIDE}
 void main() {
   float stripe = abs(fract((vAt.x + vAt.y) / 1.8) - 0.5);
   vec3 tone = mix(vec3(1.0), uColor, inside(stripe, 0.25));
-  color = vec4(tone * (1.0 - 0.3 * uDim), inside(abs(vAt.x), 0.5 * uArea.x * uAmount));
+  color = vec4(tone, inside(abs(vAt.x), 0.5 * uArea.x * uAmount));
 }`,
 };
 
@@ -484,11 +477,11 @@ void main() {
 in vec3 vNormal, vAt;
 out vec4 color;
 uniform vec3 uColor, uStripe;
-uniform float uStripes, uDim;
+uniform float uStripes;
 void main() {
   vec3 n = normalize(vNormal);
   float light = n.y > 0.5 ? 1.0 : 0.82 + 0.08 * n.x + 0.06 * n.z;
   float stripe = uStripes > 0.0 ? step(0.5, fract(vAt.x * uStripes + vAt.y)) : 0.0;
-  color = vec4(mix(uColor, uStripe, stripe) * light * (1.0 - 0.3 * uDim), 1.0);
+  color = vec4(mix(uColor, uStripe, stripe) * light, 1.0);
 }`,
 };

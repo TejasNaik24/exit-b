@@ -3,6 +3,7 @@ import {
   InstancedBufferAttribute, InstancedBufferGeometry, type IUniform, LinearFilter, LinearMipmapLinearFilter, Matrix3, Mesh,
   PerspectiveCamera, RedFormat, Scene, ShaderMaterial, Texture, Vector2, Vector3, Vector4, WebGLRenderer,
 } from "three";
+import { hingeOf } from "../floor/hinge";
 import { BARRIER, barrierHeight, barrierLength } from "../floor/blockage";
 import { between, cornersOf, edgesOf, fitCamera } from "../floor/camera";
 import { distance, mix } from "../floor/geometry";
@@ -10,13 +11,12 @@ import { hallsOf } from "../floor/hall";
 import type { FloorNumber } from "../floor/rooms";
 import { layFlat, move, toFlat } from "../floor/straighten";
 import { stepsOf } from "../floor/stairs";
-import { swingOf, swingOut, type Swing } from "../floor/swing";
 import type { Blockage, Camera, Floor, FloorExit, Line, PaperLight, Rect, Size, View, Wall, Wave, XY, XYZ } from "../floor/types";
 import type { Moment } from "../motion/moment";
 import { createDaylight, type Daylight } from "./daylight";
 import { measureEdge } from "./edge";
 import { type Font, fontIsThere, type Letters, lettersOf } from "./letters";
-import { EDGE, type Look, MARK, rgbOf, STEP } from "./look";
+import { type Look, MARK, rgbOf, STEP } from "./look";
 import { ribbon, type Strip } from "./ribbon";
 import * as shaders from "./shaders";
 
@@ -50,7 +50,6 @@ export type Shot = {
   step?: { from: number; to: number; amount: number };
   /** How far the arrows on the line have moved, in floor units. */
   flow?: number;
-  dim?: number;
   /** Where someone might be, on a map that doesn't say it. The dot is there then. */
   mark?: XY | null;
 };
@@ -150,13 +149,13 @@ export function createStage(host: HTMLElement, { onLost, onRestored }: Chip): St
       screen = size;
       renderer.setSize(pixels.width, pixels.height, false);
     },
-    show({ moment, view, home, free, photo, step, flow = 0, dim = 0, mark = null }) {
+    show({ moment, view, home, free, photo, step, flow = 0, mark = null }) {
       if (!set || isGone) return null;
       const turned = { ...view, turn: view.turn * moment.tilt, tilt: view.tilt * moment.tilt };
       // The photo is always there as a whole, even if you then stand close to the floor.
       const camera = between(fitCamera(set.photo, { ...turned, zoom: 1 }, screen, photo), fitCamera(set.edges, turned, screen, free, home), moment.straight, screen);
       aim(camera, set.region, set.highest);
-      set.pose(moment, screen, step ?? { from: 0, to: 0, amount: 0 }, flow, dim, mark);
+      set.pose(moment, screen, step ?? { from: 0, to: 0, amount: 0 }, flow, mark);
       renderer.clear();
       renderer.render(scene, eye);
       return camera;
@@ -267,36 +266,18 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
   const unit = keep(new BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0));
   const doors = floor.exits.filter(({ isWayOut }) => isWayOut).map((exit) => ({ exit, mesh: put(unit, material(shaders.box, { uColor: color(look.wayOut), uStripe: color(look.wayOut), uStripes: 0 })) }));
 
-  // Every door like on a plan. An exit only needs the quarter circle, its door already stands there.
-  const line = (points: XY[], walked: number[]): Strip => ({ points, walked });
-  const arcOf = ({ arc }: Swing) => line(arc, arc.map((_, i) => i / (arc.length - 1)));
-  const open = look.swing === null ? [] : floor.doors.map((door) => swingOf(door, floor.walls));
-  // Open doors that stand there, like the walls but thinner.
-  if (look.swing !== null && look.leaf && open.length > 0) {
-    const leaves = open.map(({ leaf: [a, b] }) => ({ a, b }));
-    const own = { uWallSize: new Vector2(Math.min(0.3, look.wallWidth), look.wallHeight * look.leaf), uWallTop: color(look.swing) };
-    standing.push(put(keep(wallGeometry(leaves, floor)), material(shaders.walls, own)));
-  }
-  const steps = look.stairs ? floor.exits.flatMap((exit) => stepsOf(exit, floor)).map(({ a, b }) => line([a, b], [0, 0])) : [];
-  const swings = [
-    ...(look.swing === null ? [] : [
-      { open: null, strips: open.map(arcOf), uLeast: 1, tone: look.swing },
-      { open: null, strips: open.map(({ leaf }) => line(leaf, [0, 0])), uLeast: 1.75, tone: look.swing },
-      ...doors.map(({ exit }) => ({ open: exit.id, strips: [arcOf(swingOut(exit))], uLeast: 1.5, tone: look.wayOut })),
-    ]),
-    ...(look.stairs && steps.length > 0 ? [{ open: null, strips: steps, uLeast: STEP, tone: look.stairs }] : []),
-  ].map(({ strips, uLeast, tone, open }) => ({
-    open,
-    mesh: put(keep(bandGeometry(strips)), material(shaders.swing, { uColor: color(tone), uHalf: 0, uLeast, uHeight: 0.1, uOpen: 0 }, { ...see, side: DoubleSide }), 5),
-  }));
+  // The steps where a way out ends at stairs.
+  const steps = look.stairs ? floor.exits.flatMap((exit) => stepsOf(exit, floor)).map(({ a, b }): Strip => ({ points: [a, b], walked: [0, 0] })) : [];
+  const stairs = look.stairs && steps.length > 0
+    ? put(keep(bandGeometry(steps)), material(shaders.stairs, { uColor: color(look.stairs), uHalf: 0, uLeast: STEP, uHeight: 0.1, uOpen: 0 }, { ...see, side: DoubleSide }), 5)
+    : null;
 
   const ways = new Map<Line, Mesh<BufferGeometry, ShaderMaterial>[]>();
   const wayOf = (line: Line) => {
     const known = ways.get(line);
     if (known) return known;
     const geometry = keep(bandGeometry([{ points: line.points, seen: line.seen.map(seenAt), walked: line.walked }]));
-    const edge = { uRim: look.lineEdge ? EDGE : 0, uRimColor: color(look.lineEdge ?? look.wayOut) };
-    const own = { uColor: color(look.wayOut), uHalf: look.lineWidth / 2, uLeast: 4, uHeight: 0.12, uRoom: line.room, uShown: new Vector2(), ...edge };
+    const own = { uColor: color(look.wayOut), uHalf: look.lineWidth / 2, uLeast: 4, uHeight: 0.12, uRoom: line.room, uShown: new Vector2() };
     // Behind a wall it's still there, but faint. So you never lose the way.
     const made = [
       put(geometry, material(shaders.way, { ...own, uOpacity: 1 }, { ...see, side: DoubleSide }), 6),
@@ -331,7 +312,7 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
     warmUp() {
       for (const name of ["uPhoto", "uPaper", "uEdge"]) renderer.initTexture(shared[name].value);
     },
-    pose(moment: Moment, screen: Size, step: { from: number; to: number; amount: number }, flow: number, dim: number, mark: XY | null) {
+    pose(moment: Moment, screen: Size, step: { from: number; to: number; amount: number }, flow: number, mark: XY | null) {
       if (!floor.start && mark) {
         const { place } = dots.attributes as Record<string, InstancedBufferAttribute>;
         place.setXYZW(place.count - 1, mark.x, mark.y, mark.x, mark.y);
@@ -339,7 +320,7 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
       }
       const values = {
         uScreen: screen.height, uStraight: moment.straight, uWalls: moment.walls, uDrawn: moment.drawn, uYou: floor.start || mark ? moment.you : 0, uLift: moment.lift,
-        uClean: moment.straight, uTrim: moment.tilt, uDim: dim, uWave: moment.wave, uGlow: moment.glow, uFlow: flow,
+        uClean: moment.straight, uTrim: moment.tilt, uWave: moment.wave, uGlow: moment.glow, uFlow: flow,
       };
       for (const [name, value] of Object.entries(values)) shared[name].value = value;
       shared.uStep.value.set(step.amount > 0 ? step.from : -1, step.amount > 0 ? step.to : Infinity, step.amount);
@@ -372,17 +353,17 @@ function build({ floor, photo, size, light, wave, look, numbers = [], font }: Pl
         zone.material.uniforms.uAmount.value = amount;
       }
 
-      for (const { open, mesh } of swings) {
-        const share = Math.max(0, moment.walls * 4 - 3) * (open === null ? 1 : (moment.light[open] ?? 0));
-        mesh.visible = share > 0;
-        mesh.material.uniforms.uOpen.value = share;
+      if (stairs) {
+        const share = Math.max(0, moment.walls * 4 - 3);
+        stairs.visible = share > 0;
+        stairs.material.uniforms.uOpen.value = share;
       }
 
       for (const { exit, mesh } of doors) {
         mesh.visible = moment.walls > 0;
         placeDoor(mesh, exit, moment.light[exit.id] ?? 0, look.wallHeight * 0.92 * moment.walls);
         const [unusable, closed] = [moment.unusable[exit.id] ?? 0, moment.closed[exit.id] ?? 0];
-        mesh.material.uniforms.uColor.value.copy(color(look.wayOut)).lerp(color(look.swing ?? look.wall), unusable).lerp(color(look.closed ?? look.blocked), closed);
+        mesh.material.uniforms.uColor.value.copy(color(look.wayOut)).lerp(color(look.wall), unusable).lerp(color(look.closed ?? look.blocked), closed);
       }
     },
     dispose() {
@@ -399,9 +380,8 @@ function place(mesh: Mesh, { x, y }: XY, angle: number, scale: XYZ, shift: numbe
 }
 
 /** A door hangs on the right, seen by someone walking out, and swings open to the outside. */
-function placeDoor(mesh: Mesh, { at, angle, width }: FloorExit, open: number, height: number) {
-  const hinge = { x: at.x - Math.sin(angle) * (width / 2), y: at.y + Math.cos(angle) * (width / 2) };
-  place(mesh, hinge, angle - Math.PI / 2 + open * OPEN, [width, height, 0.3], 0);
+function placeDoor(mesh: Mesh, exit: FloorExit, open: number, height: number) {
+  place(mesh, hingeOf(exit), exit.angle - Math.PI / 2 + open * OPEN, [exit.width, height, 0.3], 0);
 }
 
 function regionOf({ straight, outline, walls, exits }: Floor, margin: number): Rect {

@@ -12,7 +12,7 @@ import { atRest } from "../motion/flip";
 import type { Moment } from "../motion/moment";
 import { planOf } from "../motion/ways";
 import { createFlat } from "./flat";
-import { GREY, type Look, THIN } from "./look";
+import { DAYLIGHT, GREY, type Look, THIN } from "./look";
 import type { Play, Shot } from "./stage";
 
 // The plan drawn by a pen that only remembers what it was asked to draw, and where.
@@ -199,17 +199,6 @@ test("the wave has its own color, because it also runs where there's no way out"
   expect(await colors({ ...GREY, wave: "#ffffff" })).toEqual(new Set(["rgb(255 255 255"]));
 });
 
-test("the line can have an edge, so it stands out from everything it crosses", async () => {
-  const { stage, drawn } = await open({ look: { ...GREY, lineEdge: "#fefefe" } });
-  stage.show(shotOf(atRest(plan.ways.normal)));
-  const first = (color: string) => drawn.findIndex((stroke) => stroke.what === "stroke" && stroke.color === color && stroke.points.length >= 2 && stroke.alpha === 1 && stroke.width! > GREY.lineWidth - 0.01);
-  const [edge, line] = [first("#fefefe"), first(GREY.wayOut)];
-  expect(edge).toBeGreaterThan(-1);
-  expect(edge).toBeLessThan(line); // So the line lies on top of it.
-  expect(drawn[edge].width!).toBeGreaterThan(drawn[line].width! + 0.1);
-  expect(drawn[edge].points).toEqual(drawn[line].points);
-});
-
 test("a closed exit can have its own color, if only the barrier should have the one for blocked", async () => {
   const { stage, drawn } = await open({ look: { ...GREY, closed: "#556677" } });
   stage.show(shotOf({ ...buildAt(SHOT_MS, normal), ways: [], light: {}, closed: { [plan.ways.normal.exit!]: 1 } }));
@@ -313,21 +302,9 @@ test("folds back into the same photo, with the way still on it", async () => {
   expect(colored(drawn, GREY.wayOut).length).toBeGreaterThan(0);
 });
 
-test("the room gets darker, the way doesn't", async () => {
-  const { stage, drawn } = await open();
-  const end = buildAt(SHOT_MS, normal);
-  stage.show(shotOf(end, { dim: 1 }));
-  const dark = drawn.findIndex(({ what }) => what === "source-atop");
-  expect(drawn[dark].alpha).toBeCloseTo(0.6);
-  expect(drawn.slice(0, dark).some(({ color }) => color === GREY.wallTop)).toBe(true);
-  expect(drawn.slice(0, dark).some(({ color }) => color === GREY.wayOut)).toBe(false);
-  expect(drawn.slice(dark).some(({ color }) => color === GREY.wayOut)).toBe(true);
-});
-
 test.each(INPUTS.map((input) => [input.name, input] as const))("draws %s at every moment", async (_, input) => {
   const { floor, wave, ways } = planOf(input);
-  const look = { ...GREY, swing: "#333333" };
-  const { stage, drawn } = await open({ floor, size: input.size, wave, look });
+  const { stage, drawn } = await open({ floor, size: input.size, wave, look: DAYLIGHT });
   for (const ms of [0, 500, 1000, 1800, BUILD_MS + 600, SHOT_MS]) {
     const moment = buildAt(ms, { wave, ...ways.normal });
     const { blockage } = ways.blocked;

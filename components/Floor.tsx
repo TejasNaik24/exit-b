@@ -11,7 +11,6 @@ import { stepsOf } from "@/lib/floor/stairs";
 import { stepAt, stretchOf } from "@/lib/floor/steps";
 import type { Camera, FloorExit, PaperLight, Rect, Size, View, XY } from "@/lib/floor/types";
 import { reachedAt } from "@/lib/floor/wave";
-import { dipAt } from "@/lib/motion/dip";
 import { createDirector, type Director, type Frame } from "@/lib/motion/director";
 import { grip } from "@/lib/motion/grip";
 import { createHand, type Hand, type HandStep } from "@/lib/motion/hand";
@@ -233,13 +232,12 @@ export function Floor({
       direct(_, passed) {
         seek(director);
         frame = director.next(passed);
-        const dim = fitted.dip * dipAt(frame.moment);
         const aimed = aim();
         const held = sight.current && hand.current?.next(passed, { ...sight.current, free: aimed.free });
         const wasTurning = isTurning;
         isTurning = held ? !held.isCalm : false;
         isSettled = (wasTurning && !isTurning) || (frame.isStill && !held?.isMoving);
-        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, dim, mark: mark.current, ...aimed, view: held?.view ?? hand.current?.view() ?? aimed.view, again: frame.isMoving || Boolean(held?.isMoving) };
+        return { moment: frame.moment, step: frame.step ?? undefined, flow: frame.flow, mark: mark.current, ...aimed, view: held?.view ?? hand.current?.view() ?? aimed.view, again: frame.isMoving || Boolean(held?.isMoving) };
       },
       drawn(camera, _, screen) {
         sight.current = camera && { camera, screen };

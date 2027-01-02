@@ -12,8 +12,6 @@ export type Look = {
   found: string;
   /** The wave that looks for the exits. It also runs where there's no way out, so never in that color. Left out: like `found`. */
   wave?: string;
-  /** A thin edge around the line to the exit. With it, the line stands out from everything it crosses, also on the photo. Left out: none. */
-  lineEdge?: string;
   /** An exit that nobody gets to anymore. Left out: like `blocked`. */
   closed?: string;
   /** How much of the printed map stays visible on the floor, from 0 to 1. */
@@ -35,12 +33,6 @@ export type Look = {
   /** How much light comes in through the door of the exit, and how far it shines straight ahead. It also runs through the hallways, weaker after every corner. */
   doorLight: number;
   doorLightReach: number;
-  /** How far the room light goes down while the way is blocked and no other one is there yet. Signs and lines stay bright. 0: not at all. */
-  dip: number;
-  /** Draws every door like on a plan, as a line and a quarter circle in this color. null: only gaps in the walls. */
-  swing: string | null;
-  /** Together with `swing`: every door also stands there, open and this high. 1 is as high as the walls. Left out: none. */
-  leaf?: number;
   /** The steps where a way out ends at stairs, as lines in this color. Use it with `print: 0`: on paper they're already there. Left out: none. */
   stairs?: string;
   /** How dark the soft shadow right around the building is, from 0 to 1. */
@@ -74,8 +66,6 @@ export const GREY: Look = {
   cast: 0,
   doorLight: 0,
   doorLightReach: 30,
-  dip: 0,
-  swing: null,
   nearShadow: 0.28,
 };
 
@@ -108,12 +98,10 @@ export const DAYLIGHT: Look = {
   nearShadow: 0,
   doorLight: 1.25,
   doorLightReach: 240,
-  dip: 0,
-  swing: null,
 };
 
-/** How wide the line of a step is, and the edge of the line to the exit, in pixels. */
-export const [STEP, EDGE] = [1.5, 2];
+/** How wide the line of a step is, in pixels. */
+export const STEP = 1.5;
 /** How white the arrows on that line are, from 0 to 1. */
 export const ARROW = 0.7;
 /** How wide the rest of the line is while one step stands out. It keeps its color, because a paler one would be hard to see. */

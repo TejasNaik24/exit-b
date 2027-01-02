@@ -6,11 +6,11 @@ import { lightFrom } from "../floor/light";
 import { alongLine } from "../floor/line";
 import { layFlat, move, toFlat } from "../floor/straighten";
 import { stepsOf } from "../floor/stairs";
-import { swingOf, swingOut } from "../floor/swing";
+import { hingeOf } from "../floor/hinge";
 import type { Camera, Line, Size, XY, XYZ } from "../floor/types";
 import { part, soft } from "../motion/ease";
 import { baseline, fontIsThere } from "./letters";
-import { ARROW, EDGE, type Look, MARK, rgbOf, STEP, THIN } from "./look";
+import { ARROW, type Look, MARK, rgbOf, STEP, THIN } from "./look";
 import { printOf } from "./print";
 import type { Play, Shot, Stage } from "./stage";
 
@@ -18,7 +18,7 @@ import type { Play, Shot, Stage } from "./stage";
 // It draws the same moments, so the flip, the steps, turning, zooming and the way back to the photo all work here too.
 
 const ARROWS = 6; // Floor units from one arrow on the line to the next.
-const LEAST = { way: 4, door: 3, arc: 1.5, you: 8, found: 3 }; // Pixels.
+const LEAST = { way: 4, door: 3, you: 8, found: 3 }; // Pixels.
 const SHARPEST = 16; // Pixels per floor unit, for the printed map.
 const STRIPE = 1.8; // Floor units from one stripe around the barrier to the next.
 const WRITTEN = 100; // The size numbers are written in, before they get as big as their room allows. Browsers write tiny sizes badly.
@@ -98,9 +98,8 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
   const edges = edgesOf(floor, 0);
   const print = look.print > 0 ? printed(photo, size, light, floor.straight, look, Math.min(SHARPEST, 1 / lying[0])) : null;
   const halls = look.hall ? hallsOf(floor) : [];
-  const swings = look.swing === null ? [] : floor.doors.map((door) => swingOf(door, floor.walls));
   const steps = look.stairs ? floor.exits.flatMap((exit) => stepsOf(exit, floor)) : [];
-  const doors = floor.exits.filter(({ isWayOut }) => isWayOut).map((exit) => ({ exit, swing: swingOut(exit) }));
+  const doors = floor.exits.filter(({ isWayOut }) => isWayOut).map((exit) => ({ exit, hinge: hingeOf(exit) }));
   const shadow = look.wallHeight / Math.tan(look.sunHeight);
 
   return {
@@ -109,7 +108,7 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
       return between(fitCamera(corners, { ...from, zoom: 1 }, screen, box), fitCamera(edges, from, screen, free, { ...home, tilt: 0 }), moment.straight, screen);
     },
 
-    draw(pen: CanvasRenderingContext2D, { moment, step, flow = 0, dim = 0, mark }: Shot, { matrix, one }: Scale) {
+    draw(pen: CanvasRenderingContext2D, { moment, step, flow = 0, mark }: Shot, { matrix, one }: Scale) {
       pen.setTransform(...matrix);
       pen.lineJoin = "round";
       pen.imageSmoothingQuality = "high";
@@ -200,26 +199,10 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
       }
 
       const open = Math.max(0, moment.walls * 4 - 3);
-      if (look.swing !== null && open > 0) {
-        for (const { leaf, arc } of swings) {
-          trace(arc);
-          stroke(look.swing, one, open);
-          trace(leaf);
-          stroke(look.swing, 1.75 * one, open);
-        }
-      }
       if (look.stairs && open > 0) for (const { a, b } of steps) {
         trace([a, b]);
         stroke(look.stairs, STEP * one, open);
       }
-
-      if (dim > 0) alone(() => {
-        pen.resetTransform();
-        pen.globalCompositeOperation = "source-atop";
-        pen.globalAlpha = 0.6 * dim;
-        pen.fillStyle = "#000000";
-        pen.fillRect(0, 0, pen.canvas.width, pen.canvas.height);
-      });
 
       if (moment.glow > 0) {
         for (const { a, b, atA, atB } of wave?.hallways ?? []) {
@@ -283,17 +266,12 @@ function prepare({ floor, photo, size, light, wave, look, numbers = [], font }: 
         });
       }
 
-      for (const { exit, swing } of doors) {
+      for (const { exit, hinge } of doors) {
         if (moment.walls <= 0) break;
         const [lights, closed, unusable] = [moment.light, moment.closed, moment.unusable].map((shares) => shares[exit.id] ?? 0);
-        if (look.swing !== null && lights * open > 0) {
-          trace(swing.arc);
-          stroke(look.wayOut, LEAST.arc * one, lights * open);
-        }
-        const hinge = swing.leaf[0];
         const angle = exit.angle - Math.PI / 2 + (lights * Math.PI) / 2;
         trace([hinge, { x: hinge.x + Math.cos(angle) * exit.width, y: hinge.y + Math.sin(angle) * exit.width }]);
-        stroke(blend(blend(look.wayOut, look.swing ?? look.wall, unusable), look.closed ?? look.blocked, closed), Math.max(0.5, LEAST.door * one), moment.walls);
+        stroke(blend(blend(look.wayOut, look.wall, unusable), look.closed ?? look.blocked, closed), Math.max(0.5, LEAST.door * one), moment.walls);
       }
 
       const put = (at: XY, color: string, half: number, alpha: number, isSquare = false) => {
@@ -338,12 +316,11 @@ function drawWay(pen: CanvasRenderingContext2D, line: Line, [from, to]: [number,
     pen.fill();
   };
   /** A piece of it, and its tip if that's where it ends. */
-  const draw = (color: string, half: number, start: number, until: number, edge = 0) => {
-    const side = half + edge;
+  const draw = (half: number, start: number, until: number) => {
     const tip = Math.max(from, to - half);
     const end = Math.min(until, tip);
     if (end <= start) return;
-    Object.assign(pen, { strokeStyle: color, fillStyle: color, lineWidth: 2 * side, lineCap: "butt", globalAlpha: 1 });
+    Object.assign(pen, { strokeStyle: look.wayOut, fillStyle: look.wayOut, lineWidth: 2 * half, lineCap: "butt", globalAlpha: 1 });
     // From a room to the hallway it's dotted, because there's no hallway.
     if (start < line.room) {
       pen.setLineDash([1.65 * wide, 1.35 * wide]);
@@ -354,21 +331,18 @@ function drawWay(pen: CanvasRenderingContext2D, line: Line, [from, to]: [number,
     if (start <= from) {
       const { x, y } = alongLine(line, from).at;
       pen.beginPath();
-      pen.arc(x, y, side, 0, 2 * Math.PI);
+      pen.arc(x, y, half, 0, 2 * Math.PI);
       pen.fill();
     }
     if (end >= tip) {
-      const { at: { x, y }, angle } = alongLine(line, to);
-      const further = Math.SQRT2 * edge;
-      shape(beside(tip, -side), { x: x + Math.cos(angle) * further, y: y + Math.sin(angle) * further }, beside(tip, side));
+      const { x, y } = alongLine(line, to).at;
+      shape(beside(tip, -half), { x, y }, beside(tip, half));
     }
   };
   // While one step stands out, the rest is thin and has no arrows.
   const [first, last] = step && amount > 0 ? [Math.max(from, step.from), Math.min(to, step.to)] : [from, to];
-  for (const [color, edge] of look.lineEdge ? [[look.lineEdge, EDGE * one], [look.wayOut, 0]] as const : [[look.wayOut, 0]] as const) {
-    draw(color, thin, from, to, edge);
-    if (amount > 0) draw(color, wide, first, last, edge);
-  }
+  draw(thin, from, to);
+  if (amount > 0) draw(wide, first, last);
 
   pen.fillStyle = "#ffffff";
   const long = ARROWS * 0.17;
