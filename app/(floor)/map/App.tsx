@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useMemo, useRef } from "react";
+import { type CSSProperties, useMemo, useRef, useState } from "react";
 import { useAloud } from "@/components/Aloud";
 import { Logo, shutName, Tag } from "@/components/daylight/parts";
 import { besideDoor, onPhoto, photoLight } from "@/components/daylight/photoLight";
@@ -26,9 +26,10 @@ import { boxOf, lightFrom } from "@/lib/floor/light";
 import { toPixels } from "@/lib/floor/straighten";
 import type { Rect, XY } from "@/lib/floor/types";
 import type { OpenMap } from "@/lib/reading/session";
-import { DAYLIGHT } from "@/lib/scene/look";
-import { NOTICES } from "@/lib/words";
-import { FloorScreen, litBy } from "./FloorScreen";
+import { DAYLIGHT, NIGHT } from "@/lib/scene/look";
+import { NOTICES, WALK } from "@/lib/words";
+import { litBy } from "./FloorScreen";
+import { NightScreen, NightTag } from "./NightScreen";
 import { Reading } from "./Reading";
 import { Trouble } from "./Trouble";
 
@@ -87,18 +88,21 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
   const page = useRef<HTMLElement>(null);
   const isPlan = useIsFlat();
   const p = usePixel() ?? 1;
-  const [names, holdName] = useBoxes();
+  const [names] = useBoxes();
   const [[slot], holdSlot] = useBoxes();
   const [[ajar], holdAjar] = useBoxes();
 
   const { stage, by, photo, reading, floor } = map;
   const isReading = stage === "reading";
   const isSlow = by === "live" && isReading && !reading.error && arrived.now > SLOW_MS;
-  const heard = screen.heardStep === null ? undefined : screen.directions?.steps[screen.heardStep];
+  const isNight = stage === "floor" && !reading.error;
+  const [words, setWords] = useState<HTMLElement | null>(null);
+  const heardStep = screen.walkedStep ?? screen.heardStep;
+  const heard = heardStep === null ? undefined : screen.directions?.steps[heardStep];
   useSkip(stage !== "floor" && !reading.error, session.skip);
   useAloud(aloud(map, { counts: arrived.counts, plan: floor?.plan ?? null, says: screen.says }));
-  useAloud(isSlow ? NOTICES.slow : heard ? stepAloud(heard) : "", "aside");
-  useCut(stage === "floor" ? "floor" : reading.error ? null : "photo");
+  useAloud(isSlow ? NOTICES.slow : screen.isBack ? `${WALK.back.big}. ${WALK.back.more}` : heard ? stepAloud(heard) : "", "aside");
+  useCut(isNight || reading.error ? null : "photo");
 
   // The floor: light comes out of the exit that is open.
   const plan = floor?.plan ?? null;
@@ -136,6 +140,18 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
   ];
   const style = photoAt && ajar && stage !== "floor" ? { "--turn": degrees(angleTo(middleOf(ajar), middleOf(photoAt))), "--flow": "0deg" } as CSSProperties : turns;
 
+  if (isNight && screen.floor) {
+    return (
+      <main ref={page} data-night>
+        <div className="n-stand">
+          <Floor {...screen.floor} isFlat={false} ref={hand} look={NIGHT} view={VIEW} isNight words={words} hasBlockedSign className="n-floor data-asking:cursor-crosshair">
+            {(sign) => <NightTag {...sign} />}
+          </Floor>
+        </div>
+        <NightScreen map={map} screen={screen} holdWords={setWords} newMap={newMap} reset={() => hand.current?.move("home")} />
+      </main>
+    );
+  }
   return (
     <main
       ref={page} className="page app" data-stage={reading.error ? "error" : stage} data-way={now} data-before={order.before}
@@ -151,7 +167,6 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
         </>
       )}
       {reading.error ? <Trouble map={map} newMap={newMap} />
-        : stage === "floor" ? <FloorScreen map={map} screen={screen} holdName={holdName} newMap={newMap} reset={() => hand.current?.move("home")} />
         : <Reading map={map} arrived={arrived} screen={screen} holdPhoto={holdSlot} holdDoor={holdAjar} photoAt={photoAt} doorAt={ajar ?? null} isSlow={isSlow} cancel={newMap} />}
       {screen.floor && plan && (
         <div className="stand" data-shape={isLong(plan.floor.outline) ? "long" : undefined} data-plan={isPlan || undefined}>

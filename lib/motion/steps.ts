@@ -26,7 +26,7 @@ export function markKey(event: KeyboardEvent): MarkKey | "Enter" | null {
 }
 
 /** Not with another key, because that means something else. And not where someone types or picks something. */
-function isForFloor(event: KeyboardEvent) {
+export function isForFloor(event: KeyboardEvent) {
   const { altKey, ctrlKey, metaKey, shiftKey, defaultPrevented } = event;
   return !(altKey || ctrlKey || metaKey || shiftKey || defaultPrevented || isIn(event, USES_ARROWS));
 }

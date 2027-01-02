@@ -233,7 +233,7 @@ void main() {
     color = vec4(mix(dead, live, vState.x), 1.0);
   } else {
     // Far away there are too many of them to read, so they come out of the dark one after another.
-    float near = 1.0 - smoothstep(15.0, 26.0, distance(uEye, vPlace));
+    float near = 1.0 - smoothstep(9.0, 17.0, distance(uEye, vPlace));
     vec3 panel = 0.05 * lightAt(vPlace, normal) + vec3(0.006, 0.007, 0.009);
     color = vec4(mix(panel, vec3(0.5, 0.55, 0.58), word), 1.0) * uBlades * near;
   }

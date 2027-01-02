@@ -1,4 +1,5 @@
 import { type FocusEvent, type PointerEvent, useEffect, useEffectEvent, useState } from "react";
+import type { Walked } from "@/components/Floor";
 import { directionsOf } from "@/lib/directions";
 import { exitChoices } from "@/lib/floor/exits";
 import { lightFrom } from "@/lib/floor/light";
@@ -25,6 +26,9 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
   const [isFinding, setIsFinding] = useState(false);
   const [isTurned, setIsTurned] = useState(false);
 
+  /** Down in the hallway. `at` is where they are on the way, `to` the step they want to go to. */
+  const [walking, setWalking] = useState<{ at: Walked | null; to: { step: number } | null } | null>(null);
+
   const plan = floor?.plan ?? null;
   const ways = says.noStairs ? plan?.stepFree : plan?.ways;
   const route = (says.isBlocked ? ways?.b : ways?.a) ?? null;
@@ -35,10 +39,12 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
 
   const point = (step: number | null) => setSteps((now) => (now.pointed === step ? now : { ...now, pointed: step }));
   const pick = (step: number | null) => setSteps((now) => ({ picked: step, pointed: now.pointed, heard: null }));
+  const goTo = (step: number) => setWalking((now) => now && { ...now, to: { step } });
   const walk = useEffectEvent((event: KeyboardEvent) => {
     const by = line && route && !isChanging ? stepKey(event) : 0;
     if (by === 0) return;
     event.preventDefault();
+    if (walking) return goTo(walkTo(walking.at?.step ?? null, by, route!.steps.length) ?? 0);
     // Someone who is on a step already goes along to the next one. Then that one gets read out anyway.
     const list = (event.target as Element).closest?.("[data-step]")?.closest("ol");
     const step = walkTo((list ? steps.pointed : null) ?? steps.picked, by, route!.steps.length);
@@ -47,12 +53,29 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
   });
   useEffect(() => {
     if (stage !== "floor") return;
-    const onKey = (event: KeyboardEvent) => walk(event);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setWalking(null);
+      walk(event);
+    };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [stage]);
 
+  const directions = plan && directionsOf(plan, says);
+  const walked = walking?.at;
   return {
+    isWalking: walking !== null,
+    /** On the way back to where the other way begins. */
+    isBack: walked?.isBack ?? false,
+    /** The turn of that step is made, and now it goes straight on. */
+    isAlong: walked?.isAlong ?? false,
+    /** The step they're on while they walk. */
+    walkedStep: walking ? (walked?.step ?? null) : null,
+    /** Down into the hallway, and back up. */
+    walk(isWalking: boolean) {
+      setSteps(THE_WHOLE_WAY);
+      setWalking(isWalking ? { at: null, to: null } : null);
+    },
     /** Which of the three steps it is, from 0. null once the floor is there. */
     phase: stage === "reading" ? 0 : stage === "floor" ? null : isFinding ? 2 : 1,
     /** The map doesn't say where you are. Then the floor asks for it. */
@@ -73,7 +96,7 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
     /** The buttons say something new already, and the words are still about the old way. */
     isChanging,
     /** The same, ready to be shown: "This way to Exit A.", then each step in big and small words. */
-    directions: plan && directionsOf(plan, says),
+    directions,
     /** On the button that blocks the way. null where there's nothing to block. */
     block: next?.a ? blockWords(screen.isBlocked, signWords({ kind: next.a.destination.kind, name: null }, "A")) : null,
     exits: plan ? exitChoices(plan, says) : [],
@@ -87,8 +110,8 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
     /** For the button of a step. All of them belong into one <ol>. */
     stepProps: (i: number) => ({
       "data-step": i,
-      "aria-current": steps.picked === i ? ("step" as const) : undefined,
-      onClick: () => pick(steps.picked === i ? null : i),
+      "aria-current": (walking ? walked?.step : steps.picked) === i ? ("step" as const) : undefined,
+      onClick: () => (walking ? goTo(i) : pick(steps.picked === i ? null : i)),
       // Not onPointerEnter: if the list moves under a mouse that rests, nobody points at anything.
       onPointerMove: ({ pointerType }: PointerEvent) => { if (pointerType !== "touch") point(i); },
       onPointerLeave: () => point(null),
@@ -113,11 +136,13 @@ export function useFloorScreen({ stage, floor }: Pick<OpenMap, "stage" | "floor"
       show: stage === "floor" ? ("floor" as const) : isReady ? ("build" as const) : ("photo" as const),
       isBlocked: screen.isBlocked, noStairs: screen.noStairs, isFlat: screen.isFlat,
       // While it changes, the words are still about the old way, and the floor already shows the new one.
-      step: isChanging ? null : (steps.pointed ?? steps.picked),
+      step: isChanging || walking ? null : (steps.pointed ?? steps.picked),
       onPoint: point,
       onPress: (step: number | null) => pick(step === steps.picked ? null : step),
       onStand: standAt,
-      canTurn: stage === "floor" && !screen.isFlat,
+      isWalking: walking !== null, walkTo: walking?.to,
+      onWalk: (at: Walked) => setWalking((now) => now && { ...now, at }),
+      canTurn: stage === "floor" && !screen.isFlat && !walking,
       onReady: () => setIsReady(true),
       onFinding: () => setIsFinding(true),
       onBuilt: built,

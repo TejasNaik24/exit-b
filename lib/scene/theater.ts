@@ -4,7 +4,8 @@ import { createFlat } from "./flat";
 import { createPace } from "./pace";
 import { pixelsFor } from "./pixels";
 import { probe } from "./probe";
-import type { createStage, Play, Shot, Stage } from "./stage";
+import type { createStage } from "./either";
+import type { Play, Shot, Stage } from "./stage";
 
 // There's one stage for the whole site, so going from the landing page to the app doesn't start 3D twice.
 // The page that is open decides what's on it.
@@ -32,12 +33,15 @@ const PATIENCE = 10_000; // ms. By then the page goes on, with 3D or without.
 const AGAIN = 1500; // ms before the second and last try.
 const GONE = 3000; // ms. The chip mostly comes back in one second. After this we stop waiting for it.
 const SLOW = 40; // ms for one picture. Then it gets fewer pixels. If they come more often than that, nobody asks.
+// At night there's more in a picture, and a walk has to be smooth. So it loses pixels earlier, a few at a time. `fits`: a picture that takes this long leaves room for the page.
+const NIGHT = { slow: 20, fits: 13, rest: 30_000, sharpness: [2, 1.5, 1] };
+const DAY = { slow: SLOW, fits: SLOW, rest: 0, sharpness: [2, 1] };
 const TOO_SLOW = 60; // ms for one with few pixels. Then it's a plan.
 
 /** For tests: where the stages come from, and whether this browser can draw in 3D. */
 type Parts = { loadStage?: () => Promise<{ createStage: typeof createStage }>; createFlat?: (host: HTMLElement) => Stage; canDraw?: () => boolean };
 
-export function createTheater({ loadStage = () => import("./stage"), createFlat: createPlan = createFlat, canDraw = () => probe() === "fine" }: Parts = {}): Theater {
+export function createTheater({ loadStage = () => import("./either"), createFlat: createPlan = createFlat, canDraw = () => probe() === "fine" }: Parts = {}): Theater {
   const listeners = new Set<() => void>();
   let state: ReturnType<Theater["state"]> = "waiting";
   let act: Act | null = null;
@@ -49,6 +53,7 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
   let screen: Size = { width: 1, height: 1 };
   let judge: ((shot: Shot) => void) | null = null;
   const pace = createPace();
+  const limits = () => (act?.play.isNight ? NIGHT : DAY);
 
   const become = (next: typeof state) => {
     if (next === state) return;
@@ -62,7 +67,7 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
     if (!shot) return false;
     act.drawn(stage.show(shot), shot, screen);
     const took = pace(now, shot.again);
-    if (took !== null && took > SLOW) judge?.(shot);
+    if (took !== null && took > limits().slow) judge?.(shot);
     return shot.again;
   }
 
@@ -92,11 +97,12 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
       look();
 
       let exact: Size | null = null;
-      let isSaving = false; // Fewer pixels, because this computer is slow.
+      let most = Infinity; // Pixels for each one on the page. It gets smaller on a slow computer.
+      let askAgain = 0; // Asking takes a moment. So if it isn't the computer that slows the pictures down, we leave it alone for a while.
       const measure = () => {
         const { width, height } = host.getBoundingClientRect();
         screen = { width: Math.max(1, width), height: Math.max(1, height) };
-        stage?.resize(screen, isSaving ? pixelsFor(screen, Math.min(1, devicePixelRatio), null) : pixelsFor(screen, devicePixelRatio, exact));
+        stage?.resize(screen, devicePixelRatio > most ? pixelsFor(screen, most, null) : pixelsFor(screen, devicePixelRatio, exact));
         // A new size empties the picture, so it has to be drawn again before anyone sees that.
         if (draw(performance.now(), 0)) ticking.wake();
       };
@@ -148,12 +154,15 @@ export function createTheater({ loadStage = () => import("./stage"), createFlat:
        * a second, and still calls it "visible". So what counts is how long the computer works on a picture, not how long the browser waits.
        */
       judge = (shot) => {
-        if (state !== "ready" || !stage) return;
+        if (state !== "ready" || !stage || performance.now() < askAgain) return;
         const took = stage.cost(shot);
-        if (took > SLOW && !isSaving && devicePixelRatio > 1) {
-          isSaving = true;
+        const { fits, rest, sharpness } = limits();
+        const fewer = sharpness.find((each) => each < Math.min(most, devicePixelRatio));
+        if (took > fits && fewer !== undefined) {
+          most = fewer;
           measure();
         } else if (took > TOO_SLOW) goFlat();
+        else askAgain = performance.now() + rest;
       };
       /** Puts up a new stage. If the file doesn't come or the browser has no picture for us, it tries once more. */
       async function build(isLast = false): Promise<void> {

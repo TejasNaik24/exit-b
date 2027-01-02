@@ -1,4 +1,5 @@
 @import "tailwindcss";
 @import "./daylight.css" layer(components);
 @import "./(floor)/map/map.css" layer(components);
+@import "./(floor)/map/night.css" layer(components);
 @import "./(floor)/home.css" layer(components);

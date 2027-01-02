@@ -24,6 +24,17 @@ export const NOTICES = {
 /** The switch for someone who needs a way without them. */
 export const CANT_USE_STAIRS = "I can’t use stairs";
 
+/** Down in the hallway, and back up. */
+export const WALK = {
+  start: "Walk it",
+  end: "See it from above",
+  note: "Drawn from the map. The real hallway looks different.",
+  /** For screen readers. */
+  keys: "The hallway. The up and down arrow keys walk, and left and right go from step to step. Escape goes back up.",
+  back: { big: "Go back", more: "To where you started." },
+  on: "Keep going",
+} as const;
+
 /** The three steps from a photo to the floor. */
 export const STEPS = ["Read the map", "Build the floor", "Find the ways out"] as const;
 

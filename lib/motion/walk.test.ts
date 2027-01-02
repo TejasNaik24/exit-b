@@ -70,7 +70,7 @@ describe("the walk", () => {
     expect(end.step).toBe(A.stretches.length - 1);
     const left = distance(end.stand.at, alongLine(A, A.door).at);
     expect(left).toBeGreaterThan(half);
-    expect(left).toBeLessThan(3 * half);
+    expect(left).toBeLessThan(5 * half);
   });
 
   test("nothing jumps: not the place, not the view, also where it turns around", () => {
@@ -86,7 +86,7 @@ describe("the walk", () => {
     walk.turn(fromHere(normal, walk.here()!, half), 1100);
     pass(walk, 20_000, smooth);
     expect(last.isMoving).toBe(false);
-    expect(distance(last.stand.at, alongLine(A, A.door).at)).toBeLessThan(3 * half);
+    expect(distance(last.stand.at, alongLine(A, A.door).at)).toBeLessThan(5 * half);
   });
 
   test("when it's blocked, you stop, turn around in the dark, and go back", () => {
@@ -103,6 +103,18 @@ describe("the walk", () => {
     const later = pass(walk, 12_000);
     expect(later.isBack).toBe(false);
     expect(later.step).toBeGreaterThan(0);
+  });
+
+  test("says when a turn is made and it goes straight on", () => {
+    const walk = make();
+    walk.start(blocked);
+    const seen: string[] = [];
+    for (let i = 0; i < 1600; i++) {
+      const { step, isAlong } = walk.next(16);
+      const now = `${step} ${isAlong}`;
+      if (seen[seen.length - 1] !== now) seen.push(now);
+    }
+    expect(seen).toEqual(["0 false", "0 true", "1 false", "1 true", "2 false", "3 false"]);
   });
 
   test("a push or a step takes over, and then it waits", () => {

@@ -12,7 +12,8 @@ const BEHIND = 3.4; // It comes down from a little behind the place.
 /** Starts and ends very softly. */
 const smooth = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 
-export function flyTo(above: Camera, { at, angle, eye, pitch }: Stand, share: number, { width, height }: Size): Camera {
+/** `middle` is where the hallway is on the screen, from 0 on the left to 1. So words can stand beside it. */
+export function flyTo(above: Camera, { at, angle, eye, pitch }: Stand, share: number, { width, height }: Size, middle = 0.5): Camera {
   if (share <= 0) return above;
   const [over, down, turn, look, lens] = [[0, 0.72], [0, 1], [0.05, 0.8], [0.3, 1], [0.25, 1]].map(([from, to]) => smooth(part(share, from, to)));
   const mix = (p: number, q: number, t: number) => p + (q - p) * t;
@@ -32,7 +33,7 @@ export function flyTo(above: Camera, { at, angle, eye, pitch }: Stand, share: nu
     ...axes(from.angle + around * turn, mix(from.pitch, pitch, look)),
     position,
     fov: 2 * Math.atan(mix(Math.tan(above.fov / 2), Math.tan(wanted / 2), lens)),
-    offset: [above.offset[0] * (1 - lens), above.offset[1] * (1 - lens)],
+    offset: [mix(above.offset[0], (0.5 - middle) * width, lens), above.offset[1] * (1 - lens)],
   };
 }
 

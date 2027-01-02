@@ -20,6 +20,11 @@ describe("the flight from above into the hallway", () => {
     const ahead = project(end, [45, 2.9, 34], screen)!;
     expect(ahead.x).toBeCloseTo(720);
   });
+  test("the hallway can be beside the words", () => {
+    const ahead = (middle: number) => project(flyTo(above, stand, 1, screen, middle), [45, 2.9, 34], screen)!;
+    expect(ahead(0.65).x).toBeCloseTo(936);
+    expect(ahead(0.65).y).toBeCloseTo(ahead(0.5).y);
+  });
   test("never jumps, and stays upright", () => {
     let before = flyTo(above, stand, 0, screen);
     for (let i = 1; i <= 400; i++) {

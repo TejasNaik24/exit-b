@@ -3,7 +3,7 @@ import { buildingOf } from "../../floor/building";
 import { between, cornersOf, edgesOf, fitCamera } from "../../floor/camera";
 import { layFlat, move } from "../../floor/straighten";
 import { stepsOf } from "../../floor/stairs";
-import type { Blockage, Camera, Line, Size, XY, XYZ } from "../../floor/types";
+import type { Blockage, Camera, Line, Rect, Size, XY, XYZ } from "../../floor/types";
 import { flyTo } from "../../motion/flight";
 import type { Moment } from "../../motion/moment";
 import { fontIsThere, lettersOf } from "../letters";
@@ -113,7 +113,7 @@ export function createNight(host: HTMLElement, { onLost, onRestored }: Chip): St
       const { moment, view, home, free, photo, walk, shade } = shot;
       const turned = { ...view, turn: view.turn * moment.tilt, tilt: view.tilt * moment.tilt };
       const above = between(fitCamera(set.photo, { ...turned, zoom: 1 }, screen, photo), fitCamera(set.edges, turned, screen, free, home), moment.straight, screen);
-      const camera = walk ? flyTo(above, walk.stand, walk.share, screen) : above;
+      const camera = walk ? flyTo(above, walk.stand, walk.share, screen, middleOf(shade, screen)) : above;
       aim(camera);
       set.pose(shot, camera, screen);
 
@@ -126,7 +126,7 @@ export function createNight(host: HTMLElement, { onLost, onRestored }: Chip): St
       renderer.clear();
       renderer.render(scene, eye);
       const words = shade ? new Vector4((shade.x + shade.width / 2) / screen.width, 1 - (shade.y + shade.height / 2) / screen.height, shade.width / 2 / screen.width, shade.height / 2 / screen.height) : new Vector4();
-      film.develop(words, shade ? 0.82 * (walk?.share ?? 0) : 0);
+      film.develop(words, shade ? 0.7 * (walk?.share ?? 0) : 0);
       return camera;
     },
     cost(shot) {
@@ -244,10 +244,12 @@ function build(play: Play, renderer: WebGLRenderer, scene: Scene) {
   // The frame around a way out is a lamp, like the glowing doorframes in real buildings.
   const portals = exits.map((exit) => {
     const line = 0.055 * half;
-    const [wide, high] = [exit.width - 0.3 * half, heights.door];
+    const [wide, high] = [exit.width - 0.5 * half, heights.door];
+    // A thin line on the hallway's side of the wall, a little in front of it.
+    const [thick, z] = [0.05 * half, -0.25 * half];
     const parts: Part[] = [
-      { middle: [0, high + line / 2, 0], size: [wide + 2 * line, line, 0.5 * half], isLamp: true },
-      ...[-1, 1].map((side): Part => ({ middle: [(side * (wide + line)) / 2, high / 2, 0], size: [line, high, 0.5 * half], isLamp: true })),
+      { middle: [0, high + line / 2, z], size: [wide + 2 * line, line, thick], isLamp: true },
+      ...[-1, 1].map((side): Part => ({ middle: [(side * (wide + line)) / 2, high / 2, z], size: [line, high, thick], isLamp: true })),
     ];
     const mesh = put(thingGeometry(parts), material(dress.thing, { uColor: GREEN, uOn: 0, uStripes: 0, uStand: new Vector4(exit.at.x, exit.at.y, exit.angle - Math.PI / 2, 1), uDrop: 0, uGrow: 1 }), 2) as Mesh<BufferGeometry, ShaderMaterial>;
     return { exit, mesh };
@@ -426,6 +428,9 @@ function build(play: Play, renderer: WebGLRenderer, scene: Scene) {
     };
   }
 }
+
+/** Words on the left of a wide screen move the hallway to the right, so its strip never runs under them. */
+const middleOf = (words: Rect | null | undefined, { width, height }: Size) => (words && width > 1.2 * height ? Math.min(0.72, Math.max(0.5, (words.x + words.width) / width + 0.12)) : 0.5);
 
 const STRIP_LIGHT = 0.62;
 const GREEN = new Vector3(0.03, 1, 0.36);

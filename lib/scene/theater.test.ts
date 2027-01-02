@@ -218,7 +218,7 @@ describe("when the graphics chip goes away", () => {
 
 describe("on a slow computer", () => {
   /** Something moves all the time, and a picture comes every `gap` ms. `cost`: how long the computer really works on one. */
-  async function move(gap: (picture: number) => number, { again = true, sharpness = 2, cost = gap(1) } = {}) {
+  async function move(gap: (picture: number) => number, { again = true, sharpness = 2, cost = gap(1), on = play } = {}) {
     let pictures = 0;
     work = cost;
     vi.stubGlobal("devicePixelRatio", sharpness);
@@ -227,7 +227,7 @@ describe("on a slow computer", () => {
     const states: string[] = [];
     theater.subscribe(() => states.push(theater.state()));
     theater.open(host);
-    const { wake } = theater.perform({ play, direct: () => ({ ...shot, again }), drawn() {} });
+    const { wake } = theater.perform({ play: on, direct: () => ({ ...shot, again }), drawn() {} });
     await later(300);
     return { states, wake };
   }
@@ -274,6 +274,28 @@ describe("on a slow computer", () => {
   });
 
   // Chrome does this to a page that nobody can see, even while `visibilityState` still says "visible".
+  describe("at night, where more happens in a picture", () => {
+    const night = { isNight: true } as Play;
+    const widths = () => stages[0].resize.mock.calls.map(([, pixels]) => (pixels as { width: number }).width);
+    async function run(cost: () => number, gap: number) {
+      const moved = await move(() => gap, { cost: 1, on: night });
+      stages[0].cost.mockImplementation(cost);
+      await later(20_000);
+      return moved;
+    }
+    test("goes down step by step until it's smooth, and then stops asking", async () => {
+      const { states } = await run(() => ({ 1600: 30, 1200: 20, 800: 9 })[widths().at(-1)!]!, 30);
+      expect([...new Set(widths())]).toEqual([1600, 1200, 800]);
+      expect(states).toEqual(["ready"]);
+      expect(stages[0].cost.mock.calls.length).toBeLessThan(6);
+    });
+    test("keeps all pixels where the screen is slow and not the computer", async () => {
+      await run(() => 6, 33);
+      expect([...new Set(widths())]).toEqual([1600]);
+      expect(stages[0].cost.mock.calls.length).toBe(1);
+    });
+  });
+
   test.each([1000, 333, 100])("doesn't mistake a page that the browser slows down for a slow computer, with a picture every %i ms", async (gap) => {
     const { states } = await move(() => gap, { cost: 4 });
     await later(60_000);

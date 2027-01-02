@@ -1,6 +1,6 @@
 import { BUILD_MS, buildAt, foldAt, SHOT_MS, type Shot } from "./build";
 import { part, soft } from "./ease";
-import { atRest, type Rest, settleAt, settleMs, wordsChangeMs } from "./flip";
+import { atRest, darkMs, type Rest, settleAt, settleMs, wordsChangeMs } from "./flip";
 import type { Moment } from "./moment";
 
 // Decides what the floor shows, and when. It counts its own time, so while nobody is looking, nothing goes on.
@@ -36,8 +36,10 @@ export type Director = {
    * stands, and the buttons decide. Until then, what they say has to wait.
    */
   seek(ms: number): void;
-  /** Goes to another way out, from whatever is on the screen. */
-  go(rest: Rest): void;
+  /** Goes to another way out, from whatever is on the screen. Returns how long it takes until the old light is gone. */
+  go(rest: Rest): number;
+  /** Someone is still busy with it, so the light keeps moving along the strip. */
+  touch(): void;
   /** Folds the floor into the photo, or back out of it. */
   fold(isPhoto: boolean): void;
   light(step: [from: number, to: number] | null): void;
@@ -105,6 +107,10 @@ export function createDirector(shot: Shot, { still = false, at }: Options = {}):
     go(rest) {
       if (state === "sought") sought.wish = rest;
       else if (!isSame(rest, to)) settle(rest);
+      return still || state !== "floor" ? 0 : Math.max(0, darkMs(from, to) - (now - began));
+    },
+    touch() {
+      touched = now;
     },
     fold(isPhoto) {
       if (isPhoto === folded.isOn()) return;

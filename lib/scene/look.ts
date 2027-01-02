@@ -100,6 +100,26 @@ export const DAYLIGHT: Look = {
   doorLightReach: 240,
 };
 
+/** Lights out: the same dark look for browsers that only get the plan. In 3D, the light does all of this. */
+export const NIGHT: Look = {
+  ...DAYLIGHT,
+  floor: "#0c1013",
+  hall: "#151b1f",
+  wall: "#2c353b",
+  wallTop: "#4b565e",
+  wayOut: "#1fd873",
+  you: "#ffffff",
+  blocked: "#ff4433",
+  closed: "#39434a",
+  found: "#ffffff",
+  numbers: "#a9b3b9",
+  stairs: "#4b565e",
+  printAlone: 0,
+  sun: 0,
+  cast: 0,
+  doorLight: 0,
+};
+
 /** How wide the line of a step is, in pixels. */
 export const STEP = 1.5;
 /** How white the arrows on that line are, from 0 to 1. */

@@ -20,6 +20,8 @@ export type WalkFrame = {
   /** The step of the way they're on. null on the way back to it. */
   step: number | null;
   isBack: boolean;
+  /** They have made the turn of this step already, and now it goes straight on. */
+  isAlong: boolean;
   isMoving: boolean;
 };
 
@@ -42,16 +44,21 @@ export type Walk = {
 
 const DOWN_MS = 2800;
 const UP_MS = 2000;
+const DOWN = 0.92; // Of the flight. By then they can start to walk.
 const PACE = 7.5; // Units per second. About four meters, so a hallway takes a few seconds and not a minute.
 const KEY_PACE = 12;
 const MOST_PACE = 24;
 const TAU_MS = 240; // How fast a walk starts and stops.
-const SPRING = { usual: 5.2, around: 3.1 }; // How fast the head turns, per second.
+const SPRING = { usual: 6, around: 3.1 }; // How fast the head turns, per second.
 const PITCH = -0.05;
 const CLOSE = 0.02;
 // All in half hallways.
-const AHEAD = 1.9; // They look this far ahead. So they start to turn a little before the corner.
-const STOP = 2.3; // Before the exit's door.
+const AHEAD = 3.1; // They look this far ahead. So they start to turn a little before the corner.
+const STOP = 4; // Before the exit's door.
+const CORNER = 3.5; // Before a corner that has the exit right behind it.
+const GLANCE = 0.55; // How far they turn to that exit, compared to right at it.
+const SOON = 4.7; // Before a corner. Then the next step is the turn.
+const TURNED = 1.6; // After a corner.
 const BARRIER = { near: 5, best: 7.5, far: 12, least: 2.5, beside: 1.5 };
 
 /** The same way out, for someone who stands here. What blocks the way is ahead of them, and the new strip starts at their feet. */
@@ -90,6 +97,7 @@ function sharedOf(p: Line, q: Line): number {
 export function createWalk({ half, eye, still }: { half: number; eye: number; still: boolean }): Walk {
   let legs: Leg[] = [];
   let way: Line | null = null;
+  let isAround = false; // Whether its exit is right behind a corner.
   let [far, speed, held] = [0, 0, 0];
   let goal: number | null = null;
   let isAuto = false;
@@ -114,16 +122,30 @@ export function createWalk({ half, eye, still }: { half: number; eye: number; st
     if (!found) return null;
     const { at, angle } = alongLine(found.leg.line, found.at);
     const beyond = along - total();
+    if (beyond > 0 && found.leg.line === way && way) return alongLine(way, Math.min(way.door, found.at + beyond)).at;
     return beyond <= 0 ? at : { x: at.x + Math.cos(angle) * beyond * (found.leg.to < found.leg.from ? -1 : 1), y: at.y + Math.sin(angle) * beyond * (found.leg.to < found.leg.from ? -1 : 1) };
   };
   const lookAt = (along: number): number => {
+    if (way && isAround && total() - along < 1.2 * half) {
+      const [here, door] = [placeAt(along)!, alongLine(way, way.door).at];
+      const ahead = alongLine(way, Math.max(0, way.door - (CORNER + 1) * half)).angle;
+      const off = Math.atan2(door.y - here.y, door.x - here.x) - ahead;
+      return ahead + GLANCE * Math.atan2(Math.sin(off), Math.cos(off));
+    }
     const [from, to] = [placeAt(along), placeAt(along + AHEAD * half)];
     return from && to && distance(from, to) > CLOSE ? Math.atan2(to.y - from.y, to.x - from.x) : head.at;
+  };
+  /** In front of the exit's door. If that one is right around a corner, they stop before the corner and look around it. */
+  const stopOf = (line: Line) => {
+    const stop = line.door - STOP * half;
+    const bend = bendsOf(line).findLast((one) => one > stop && one < line.door);
+    isAround = bend !== undefined;
+    return bend === undefined ? stop : bend - CORNER * half;
   };
   const setPath = (rest: Rest) => {
     const { lead, join = 0 } = rest;
     way = rest.way;
-    const stop = way ? Math.max(join, way.door - STOP * half) : 0;
+    const stop = way ? Math.max(join, stopOf(way)) : 0;
     legs = [...(lead ? [lead] : []), ...(way ? [{ line: way, from: join, to: stop }] : [])];
     [far, goal] = [0, null];
     spot = legAt(0) && { line: legAt(0)!.leg.line, at: legAt(0)!.at };
@@ -135,7 +157,8 @@ export function createWalk({ half, eye, still }: { half: number; eye: number; st
     if (found.leg.line !== way || (legs.length > 1 && found.leg === legs[0] && long(legs[0]) - far > CLOSE)) return null;
     if (total() - far < 0.4 * half) return way.stretches.length - 1;
     const at = found.leg.line === way ? found.at : 0;
-    const step = way.stretches.findIndex(([, to]) => at < to - CLOSE);
+    const last = way.stretches.length - 2; // After it, they have arrived.
+    const step = way.stretches.findIndex(([, to], i) => at < to - (i < last ? SOON * half : CLOSE));
     return step < 0 ? way.stretches.length - 1 : Math.min(step, Math.max(0, way.stretches.length - 2));
   };
 
@@ -186,7 +209,7 @@ export function createWalk({ half, eye, still }: { half: number; eye: number; st
         isAuto = !still;
         head.pace = SPRING.around;
       }
-      const isReady = flight > 0.92 && !waiting;
+      const isReady = flight > DOWN && !waiting;
       const angle = lookAt(far);
       // The short way around. Straight back is over the right side.
       let off = Math.atan2(Math.sin(angle - head.at), Math.cos(angle - head.at));
@@ -227,6 +250,7 @@ export function createWalk({ half, eye, still }: { half: number; eye: number; st
         stand: { at: spot ? alongLine(spot.line, spot.at).at : { x: 0, y: 0 }, angle: head.at, eye, pitch: PITCH },
         share: flight,
         step,
+        isAlong: flight > DOWN && step !== null && way !== null && spot !== null && step < way.stretches.length - 1 && (step === 0 || spot.at - way.stretches[step][0] > TURNED * half),
         isBack: step === null && way !== null && legs.length > 1,
         isMoving: !still && (isFlying || (isIn && isWalking)),
       };

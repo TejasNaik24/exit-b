@@ -40,6 +40,7 @@ export type Play = {
   lines?: Line[];
   exitNames?: Record<string, string>;
   doorTexts?: (string | null)[];
+  isNight?: boolean;
 };
 
 export type Shot = {
