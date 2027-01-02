@@ -17,18 +17,22 @@ type Props = {
   /** Where the big button is, and what's along the bottom. Their shadows fall away from the door. */
   mid: Rect;
   low: Rect;
+  /** What hangs up on the wall. */
+  high?: Rect;
   /** Which way the light runs in the building, in floor directions, and how far that one is tipped. */
   flow: number;
   tilt: number;
   /** People have turned the floor, so its doorways move with it. */
   isTurned?: boolean;
+  /** Its room stays still while the page scrolls. So places are counted from the corner of the window. */
+  isStill?: boolean;
 };
 
 /**
  * All light comes out of the doorways you see. They're part of the floor, so after every picture of it we look where they are.
  * While someone turns it, that goes straight into the styles, because React would be too slow.
  */
-export function useExitLight({ page, places, p, now, mid, low, flow, tilt, isTurned = false }: Props) {
+export function useExitLight({ page, places, p, now, mid, low, high, flow, tilt, isTurned = false, isStill = false }: Props) {
   const [doorways, setDoorways] = useState<Partial<Record<ExitName, Rect>>>({});
   const isMoved = useRef(false); // The styles say something else than React knows.
   const lights = useMemo(() => Object.fromEntries(EXITS.map((name) => {
@@ -42,13 +46,13 @@ export function useExitLight({ page, places, p, now, mid, low, flow, tilt, isTur
   const first = lights.a?.door;
   /** From Exit A to Exit B, every shadow turns the short way. */
   const turned = (place: Rect) => (door ? nearest(awayFrom(door, place), first ? awayFrom(first, place) : 0) : 0);
-  const turns = { "--turn": degrees(turned(mid)), "--turn-low": degrees(turned(low)), "--flow": degrees(onScreen(flow, tilt) + Math.PI) } as CSSProperties;
+  const turns = { "--turn": degrees(turned(mid)), "--turn-low": degrees(turned(low)), ...(high && { "--turn-high": degrees(turned(high)) }), "--flow": degrees(onScreen(flow, tilt) + Math.PI) } as CSSProperties;
 
   /** For <Floor onCamera>. */
   const look = () => {
     const at = page.current;
     if (!at) return;
-    const from = at.getBoundingClientRect();
+    const from = isStill ? { x: 0, y: 0 } : at.getBoundingClientRect();
     const seen = { ...doorways };
     for (const element of at.querySelectorAll<HTMLElement>("[data-sign][data-up] [data-door]")) {
       const { x, y, width, height } = element.querySelector(".doorway")!.getBoundingClientRect();

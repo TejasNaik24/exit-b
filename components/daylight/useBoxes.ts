@@ -2,12 +2,12 @@ import { type RefCallback, useCallback, useState, useSyncExternalStore } from "r
 import { pixelOf } from "@/lib/daylight/beam";
 import type { Rect } from "@/lib/floor/types";
 
-/** Where an element is on its page, or each part of it that's marked with data-box. That stays known after the element is gone, so its light can close. */
+/** Where an element is on its page, or in the part of it that stays still while it scrolls. Or where each part of the element is that's marked with data-box. That stays known after the element is gone, so its light can close. */
 export function useBoxes(): [Rect[], RefCallback<HTMLElement>] {
   const [boxes, setBoxes] = useState<Rect[]>([]);
   const hold = useCallback((element: HTMLElement | null) => {
     if (!element) return;
-    const page = element.closest(".page")!;
+    const page = element.closest(".frame, .room, .page")!;
     const marked = [...element.querySelectorAll("[data-box]")];
     const parts = marked.length > 0 ? marked : [element];
     const measure = () => {

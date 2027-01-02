@@ -4,6 +4,8 @@ import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 const config: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  // The samples hardly ever change, and the same photo is needed on both pages.
+  headers: () => [{ source: "/samples/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=600" }] }],
   turbopack: {
     rules: {
       "*.css": {

@@ -94,7 +94,7 @@ export function Floor({
   const space = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const sizes = useRef(new Map<string, Size>());
-  const stage = useRef<{ director: Director; wake(): void; cover(isCovered: boolean): void } | null>(null);
+  const stage = useRef<{ director: Director; wake(): void; cover(isCovered: boolean): void; leave(): void } | null>(null);
   const hand = useRef<Hand | null>(null);
   /** The hand that turned this floor last. Someone who comes back finds it like that, and after a change it goes home from there. */
   const lastHand = useRef<{ plan: Plan; view?: Partial<View>; hand: Hand } | null>(null);
@@ -132,6 +132,9 @@ export function Floor({
     const all = signsOn(plan, says.noStairs ? plan.stepFree : plan.ways, says.isClosed, hasBlockedSign);
     return [...(isAsking ? [youAt({ x: 0, y: 0 })] : []), ...(numbers.length > 0 ? all.filter(({ kind }) => kind !== "room") : all)];
   }, [plan, says, hasBlockedSign, numbers, isAsking]);
+  /** Without any way out that works, both exits still have their doorways, and those are shut. */
+  const isDoorway = ({ id, letter }: Pick<FloorSign, "id" | "letter">) =>
+    hasDoorways && (letter !== null || (says.noStairs && !plan.stepFree.a && [plan.ways.a, plan.ways.b].some((way) => way?.destination.id === id)));
   /** When the wave gets to each sign. Before that, it isn't up yet. */
   const upAt = useMemo(() => {
     const at = ({ id, kind, at: place }: FloorSign) => (kind === "you" || kind === "blocked" ? 0 : plan.wave && (plan.wave.exits[id] ?? reachedAt(plan.wave, place)));
@@ -171,8 +174,8 @@ export function Floor({
       id,
       size: sizes.current.get(id)!,
       must,
-      isFixed: hasDoorways && letter !== null,
-      ...(kind === "you" ? { at: you && on(you) } : door === null ? { at: hasDoorways && letter ? on(doorwayOf(plan.floor.exits.find((exit) => exit.id === id)!)) : on(at, fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
+      isFixed: isDoorway({ id, letter }),
+      ...(kind === "you" ? { at: you && on(you) } : door === null ? { at: isDoorway({ id, letter }) ? on(doorwayOf(plan.floor.exits.find((exit) => exit.id === id)!)) : on(at, fitted.wallHeight) } : atDoor(doors[door], fitted.wallHeight, camera, screen)),
     }));
     const clear = (pixel: XY | null, size: number): Rect[] => (pixel ? [{ x: pixel.x - size / 2, y: pixel.y - size / 2, width: size, height: size }] : []);
     const lines = [ways.normal, ways.blocked].flatMap(({ way }) => (way ? [way.points] : []));
@@ -258,12 +261,15 @@ export function Floor({
         told.built = frame.isBuilt;
       },
     });
-    stage.current = { director, wake, cover };
+    stage.current = { director, wake, cover, leave };
     return () => {
       stage.current = null;
       leave();
     };
   }, [theater, plan, photo, light, fitted, numbers]);
+
+  // React takes the elements off the page a moment before the effect above ends. Until then, no picture may be drawn that looks for them.
+  useLayoutEffect(() => () => stage.current?.leave(), []);
 
   useEffect(() => {
     const { director, wake } = stage.current!;

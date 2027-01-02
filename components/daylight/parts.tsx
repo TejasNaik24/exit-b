@@ -32,6 +32,11 @@ export function Tag({ text, kind, isClosed, letter, isShut = false }: FloorSign 
   return letter || isShut ? <Doorway letter={letter}>{tag}</Doorway> : tag;
 }
 
+type Way = { destination: { id: string } } | null;
+/** Without any way out, the signs on the floor have no letters. But the words still call them Exit A and Exit B, so they do too. */
+export const shutName = ({ id, letter }: FloorSign, { a, b }: { a: Way; b: Way }) =>
+  letter ? null : id === a?.destination.id ? "Exit A" : id === b?.destination.id ? "Exit B" : null;
+
 /** The two exits. Each has its own small door, and the one you take stands open. */
 export const Ways = ({ ways }: { ways: { id: string; isOn: boolean; isOff: boolean; press(): void; words: string; note: string }[] }) => (
   <div role="group" aria-label="Exits" className="ways">

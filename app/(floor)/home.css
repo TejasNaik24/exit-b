@@ -1,0 +1,132 @@
+/* The landing page. Everything is measured in the drawing's pixels: app/daylight.css. */
+
+/* The logo and one button. As soon as something can slide under it, it's a strip of wall. */
+.nav { position: fixed; z-index: 10; inset: 0 0 auto; height: calc(104 * var(--p)); padding: 0 calc(72 * var(--p)); display: flex; align-items: center; justify-content: space-between; --turn: 100deg; transition: height 300ms var(--settle); }
+.nav::before { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--shade); box-shadow: 0 calc(3 * var(--p)) calc(10 * var(--p)) rgb(20 40 55 / 0.16); opacity: 0; transition: opacity 200ms linear; }
+.nav[data-moved] { height: max(56px, 66 * var(--p)); }
+.nav[data-moved]::before { opacity: 1; }
+.nav .plate { --off: 0.5; height: calc(46 * var(--p)); min-height: 44px; }
+.nav .plate:hover { --off: 1; }
+.nav .plate:active { --off: 0; }
+/* On the first screen it stands in the light itself, so its patch is the shade that's left over. */
+.nav[data-lit]:not([data-moved]) .patch::before { background: var(--shade); transition: background-color 700ms linear 1700ms; }
+
+/* What stays still while the page scrolls: the wall behind the floor, and the words in front of it. */
+.home .room { position: fixed; inset: 0; z-index: -1; overflow: clip; }
+.home .spill { position: fixed; }
+.home .floor { inset: 0; }
+/* Nothing of the floor gets over the top row. And while the map still lies in its photo, you see the photo itself, with its light. */
+[data-cut="top"] canvas { mask-image: linear-gradient(transparent calc(84 * var(--p)), #000 0); }
+[data-cut="all"] canvas { visibility: hidden; }
+
+/* What gets the keyboard focus never ends up under the top row. */
+:root:has(.home) { scroll-padding-top: max(72px, 10vh); }
+
+/* A wall that slides over the floor. */
+.cover { overflow: clip; isolation: isolate; z-index: 1; min-height: 100vh; box-shadow: 0 0 calc(18 * var(--p)) rgb(20 40 55 / 0.3); }
+:is(.pair, .text, .next) h2 { font-size: calc(72 * var(--p)); line-height: 1.02; font-weight: 600; word-spacing: -0.08em; letter-spacing: -0.012em; text-wrap: balance; }
+
+/* ---------------------------------------------------------------- 1. the first screen */
+
+.top { height: 200vh; }
+.frame { position: sticky; top: 0; height: 100vh; overflow: clip; }
+/* The first time, the door opens slowly, and its light with it. So you see where it comes from. */
+.beam[data-lamp="a"][data-before="dark"][data-open] { transition: --open 2800ms var(--swing) 950ms; }
+.page[data-way="a"][data-before="dark"] { transition-duration: 1600ms, 1320ms, 1320ms, 1320ms, 1320ms; transition-delay: 1100ms, 0ms; }
+.page[data-way="a"][data-before="dark"] [data-door="A"] .doorway i { transition: transform 2200ms var(--swing) 600ms; }
+
+.pitch { position: absolute; left: calc(72 * var(--p)); top: calc(98 * var(--p)); width: calc(600 * var(--p)); }
+.pitch h1 { font-size: calc(72 * var(--p)); line-height: 1.02; font-weight: 600; word-spacing: -0.08em; letter-spacing: -0.012em; white-space: nowrap; }
+.pitch h1 span { display: table; }
+.pitch h1 + p { margin-top: calc(16 * var(--p)); font-size: calc(29 * var(--p)); line-height: 1.3; font-weight: 500; }
+.pitch .help { width: max-content; margin-top: calc(22 * var(--p)); }
+/* Just as wide as its words, because the light ends below them. */
+.pitch .practice { width: 20.6em; margin-top: calc(12 * var(--p)); }
+
+/* The photo keeps its own colors, so the map on it is easy to see. It's as high as the building's place allows. */
+.hangs { --turn: var(--turn-high); --whole: calc(var(--ratio) / (1 - var(--cut))); --high: min(428, 800 / var(--whole)); position: absolute; right: 0; top: calc(84 * var(--p)); width: calc(var(--high) * var(--whole) * var(--p)); }
+.hangs .print { height: calc(var(--high) * var(--p)); }
+.hangs img { transition: filter 900ms linear; }
+.hangs[data-lifted] img { filter: brightness(1.14); }
+.front { position: absolute; left: calc(584 * var(--p)); right: calc(24 * var(--p)); top: calc(452 * var(--p)); bottom: calc(18 * var(--p)); user-select: none; }
+
+/* Seen from straight above, the floor is deeper and would get under the words. */
+.top[data-plan] .front { bottom: calc(96 * var(--p)); }
+
+/* What you get, in the free corner of the floor. */
+.lead { font-size: max(16px, 20 * var(--p)); line-height: 1.3; font-weight: 500; white-space: nowrap; }
+.go { display: flex; align-items: center; gap: 0.2em; font-size: calc(72 * var(--p)); line-height: 1; font-weight: 600; word-spacing: -0.08em; white-space: nowrap; }
+.go b { font-weight: 600; }
+.top .answer { display: grid; justify-items: start; position: absolute; left: calc(632 * var(--p) + max(0px, 64px - 64 * var(--p))); top: calc(668 * var(--p)); visibility: hidden; }
+.top .answer[data-on] { visibility: visible; }
+.top .go { margin: calc(10 * var(--p)) 0 calc(16 * var(--p)); }
+.top .answer .plate { --turn: var(--turn-low); --off: 0.7; padding: 0 calc(24 * var(--p)); font-size: max(16px, 20 * var(--p)); }
+.top .answer .plate:hover { --off: 1.1; }
+.top .answer .plate:is(:active, [data-down]) { --off: 0; background: var(--shade); }
+/* Once Exit B is open, it stands in the light. */
+.top[data-way="b"] .answer .plate { background: var(--shade); transition: --off 200ms var(--settle), background-color 120ms linear 1200ms; }
+.top[data-way="b"] .answer .patch::before { background: var(--shade); transition: background-color 120ms linear 1200ms; }
+
+/* In a low window the small words above it take more room, so the light that holds them reaches further down. */
+.top .samples { --turn: var(--turn-low); position: absolute; left: calc(72 * var(--p)); top: calc(684 * var(--p) + max(0px, 32px - 32 * var(--p))); }
+
+/* ---------------------------------------------------------------- 2. the map you walk past, and 6. it never makes one up */
+
+.pair { display: grid; grid-template-columns: 1fr calc(560 * var(--p)); gap: calc(72 * var(--p)); align-items: start; padding: 0 calc(72 * var(--p)); font-size: max(16px, 24 * var(--p)); line-height: 1.4; font-weight: 500; }
+.pair p { text-wrap: pretty; }
+
+/* You stand right in front of it, and it hangs in the shade. */
+/* All of the map fits into the window, and the words below it begin to show. */
+.whole { position: relative; z-index: -2; overflow: clip; aspect-ratio: calc(var(--ratio) / (1 - var(--cut))); max-height: calc(100vh - 110 * var(--p)); width: 100%; }
+.whole img { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(100% / (1 - var(--cut))); object-fit: cover; object-position: 50% 50%; }
+/* Higher than the window, so behind it one floor can take the place of the other. */
+.passed { margin-top: -100vh; min-height: 120vh; }
+.passed .pair { padding-top: calc(44 * var(--p)); }
+
+.honest { display: grid; align-content: center; gap: calc(88 * var(--p)); padding: calc(140 * var(--p)) 0 calc(120 * var(--p)); }
+.honest h2 + p { margin-top: calc(28 * var(--p)); }
+/* The door stays shut, and no light comes from anywhere. */
+.says { display: flex; align-items: flex-end; gap: calc(36 * var(--p)); }
+.says .doorway { flex: none; --w: calc(132 * var(--p)); height: calc(260 * var(--p)); }
+.says b { display: block; margin-bottom: calc(14 * var(--p)); font-size: calc(48 * var(--p)); line-height: 1.04; font-weight: 600; word-spacing: -0.06em; }
+.plain { display: grid; gap: calc(20 * var(--p)); font-size: max(16px, 18 * var(--p)); font-weight: 400; }
+
+/* ---------------------------------------------------------------- 3 to 5. one floor, and the words beside it */
+
+/* Once the light is on, the letter in it stands on a piece of shade. */
+.story:not([data-dark]) .patch::before { background: var(--shade); transition: background-color 120ms linear; }
+.texts { position: relative; margin-left: calc(72 * var(--p)); width: calc(400 * var(--p)); }
+.text { min-height: 100vh; display: grid; align-content: center; justify-items: start; gap: calc(18 * var(--p)); padding: calc(80 * var(--p)) 0 calc(24 * var(--p)); font-size: max(16px, 20 * var(--p)); line-height: 1.4; font-weight: 500; }
+.text h2 { font-size: calc(52 * var(--p)); line-height: 1.04; }
+.text .answer { width: 100%; }
+.text .go { margin: calc(10 * var(--p)) 0 calc(6 * var(--p)); font-size: calc(64 * var(--p)); }
+.text .view { flex: none; height: calc(190 * var(--p)); }
+.then { margin-top: calc(6 * var(--p)); }
+.then b { font-weight: 600; }
+.text .ways b { font-size: max(16px, 18 * var(--p)); }
+.nothing p:first-child { font-size: calc(42 * var(--p)); line-height: 1.05; font-weight: 600; word-spacing: -0.06em; text-wrap: balance; }
+.nothing p:last-child { margin-top: calc(10 * var(--p)); }
+
+.story .stand { position: fixed; top: calc(96 * var(--p)); height: calc(744 * var(--p)); }
+.story .floor { padding: calc(14 * var(--p)) calc(20 * var(--p)) calc(14 * var(--p)) calc(24 * var(--p)); }
+.slot { position: absolute; left: calc(640 * var(--p)); right: calc(72 * var(--p)); top: calc(230 * var(--p)); height: calc(410 * var(--p)); }
+.story .ajar.doorway { --w: calc(88 * var(--p)); left: calc(508 * var(--p)); top: calc(340 * var(--p)); height: calc(190 * var(--p)); transition: opacity 200ms linear; }
+.story .ajar[data-gone] { opacity: 0; }
+
+/* ---------------------------------------------------------------- 7. the way out of this page */
+
+.last { --turn: 200deg; --turn-low: 200deg; --flow: 180deg; }
+.gate { position: absolute; right: calc(186 * var(--p)); top: calc(150 * var(--p)); }
+.gate .doorway { display: block; --w: calc(250 * var(--p)); height: calc(540 * var(--p)); perspective: calc(1100 * var(--p)); }
+.gate .doorway i { inset: calc(9 * var(--p)) calc(9 * var(--p)) 0; transition: transform 900ms var(--settle); }
+.gate .doorway { background-size: calc(100% - 18 * var(--p)) calc(100% - 9 * var(--p)); }
+.gate .doorway i::after { width: 5%; }
+.gate [data-open] i { transform: rotateY(112deg); }
+.next { position: relative; padding: calc(150 * var(--p)) 0 0 calc(72 * var(--p)); display: grid; justify-items: start; gap: calc(34 * var(--p)); }
+.next h2 { font-size: calc(92 * var(--p)); }
+.next .samples { margin-top: calc(46 * var(--p)); }
+.next .samples h3 { margin-bottom: calc(12 * var(--p)); font-size: max(16px, 20 * var(--p)); line-height: 1.3; font-weight: 500; }
+.next .sample .print { height: calc(110 * var(--p)); }
+.home footer { position: relative; margin-top: calc(110 * var(--p)); padding: 0 calc(72 * var(--p)) calc(28 * var(--p)); }
+.made { margin-top: calc(10 * var(--p)); }
+.made span { margin-left: 2em; }

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import type { HallwayView } from "@/lib/floor/ahead";
 import type { Rect } from "@/lib/floor/types";
 
@@ -49,6 +49,7 @@ export function Hallway({ doors, ahead, others, length, blockedAt, isLeft, isDar
     watcher.observe(picture);
     return () => watcher.disconnect();
   }, []);
+  const id = useId(); // A page can have several of these.
   const edge = (WIDE - seen) / 2 + EDGE * seen;
   const top = (HIGH - tall) / 2 + EDGE * tall;
   const turn = ahead === "left" ? -1 : ahead === "right" ? 1 : null;
@@ -86,26 +87,26 @@ export function Hallway({ doors, ahead, others, length, blockedAt, isLeft, isDar
     <svg ref={hold} className="hallway" viewBox={`0 0 ${WIDE} ${HIGH}`} preserveAspectRatio="xMidYMid slice" aria-hidden data-dark={isDark || undefined} data-left={isLeft || undefined} data-closed={(isLeft && blockedAt !== null) || undefined}>
       <defs>
         {(["left", "right"] as const).map((side) => (
-          <linearGradient key={side} id={`wall-${side}`} gradientUnits="userSpaceOnUse" x1={side === "left" ? 0 : WIDE} x2={x(side === "left" ? -HALF : HALF, 1)} y1={0} y2={0}>
+          <linearGradient key={side} id={`${id}wall-${side}`} gradientUnits="userSpaceOnUse" x1={side === "left" ? 0 : WIDE} x2={x(side === "left" ? -HALF : HALF, 1)} y1={0} y2={0}>
             <stop offset={0} stopColor={side === "left" ? "#e9edf0" : "#f0f3f5"} />
             <stop offset={1} stopColor={side === "left" ? "#b3bec6" : "#bdc8cf"} />
           </linearGradient>
         ))}
-        <linearGradient id="wall-near" gradientUnits="userSpaceOnUse" x1={x(HALF, CORNER) + 96} x2={x(HALF, CORNER)} y1={0} y2={0}>
+        <linearGradient id={`${id}wall-near`} gradientUnits="userSpaceOnUse" x1={x(HALF, CORNER) + 96} x2={x(HALF, CORNER)} y1={0} y2={0}>
           <stop offset={0} stopColor="#dfe5e9" />
           <stop offset={1} stopColor="#7b8b96" />
         </linearGradient>
         {/* The closer to the side it comes from, the brighter. */}
-        <linearGradient id="wall-end" gradientUnits="userSpaceOnUse" x1={x(-HALF, 1)} x2={x(HALF, 1) + 6} y1={0} y2={0}>
+        <linearGradient id={`${id}wall-end`} gradientUnits="userSpaceOnUse" x1={x(-HALF, 1)} x2={x(HALF, 1) + 6} y1={0} y2={0}>
           <stop offset={0} stopColor="#82929d" />
           <stop offset={0.55} stopColor="#b4c0c8" />
           <stop offset={1} stopColor="#fff" />
         </linearGradient>
-        <linearGradient id="ground-lit" gradientUnits="userSpaceOnUse" x1={x(-HALF, 0.7)} x2={x(HALF, 0.7)} y1={0} y2={0}>
+        <linearGradient id={`${id}ground-lit`} gradientUnits="userSpaceOnUse" x1={x(-HALF, 0.7)} x2={x(HALF, 0.7)} y1={0} y2={0}>
           <stop offset={0} stopColor="#cfd8dd" />
           <stop offset={0.8} stopColor="#fff" />
         </linearGradient>
-        <linearGradient id="ground" gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={HIGH} y2={y(0, 1)}>
+        <linearGradient id={`${id}ground`} gradientUnits="userSpaceOnUse" x1={0} x2={0} y1={HIGH} y2={y(0, 1)}>
           <stop offset={0} stopColor="#dde3e7" />
           <stop offset={1} stopColor="#a5b1ba" />
         </linearGradient>
@@ -114,10 +115,10 @@ export function Hallway({ doors, ahead, others, length, blockedAt, isLeft, isDar
       {turn === null ? (
         <>
           <path fill="#e2e7ea" d={shape([-HALF, TALL, front], [HALF, TALL, front], [HALF, TALL, 1], [-HALF, TALL, 1])} />
-          <path fill="url(#ground)" d={shape([-HALF, 0, front], [HALF, 0, front], [HALF, 0, 1], [-HALF, 0, 1])} />
+          <path fill={`url(#${id}ground)`} d={shape([-HALF, 0, front], [HALF, 0, front], [HALF, 0, 1], [-HALF, 0, 1])} />
           {isExit && <path className="lit" d={shape([-EXIT, 0, 1], [EXIT, 0, 1], [HALF * 0.96, 0, 0.1], [HALF * 0.96, 0, front], [-HALF * 0.96, 0, front], [-HALF * 0.96, 0, 0.1])} />}
-          <path fill="url(#wall-left)" d={wall(-1, front, 1)} />
-          <path fill="url(#wall-right)" d={wall(1, front, 1)} />
+          <path fill={`url(#${id}wall-left)`} d={wall(-1, front, 1)} />
+          <path fill={`url(#${id}wall-right)`} d={wall(1, front, 1)} />
           <path className="end" d={shape([-HALF, 0, 1], [-HALF, TALL, 1], [HALF, TALL, 1], [HALF, 0, 1])} />
           {isExit && (
             <>
@@ -131,12 +132,12 @@ export function Hallway({ doors, ahead, others, length, blockedAt, isLeft, isDar
         // The way goes on around a corner, and that's where the light comes from. Drawn for a turn to the right.
         <g transform={mirror}>
           <path fill="#e2e7ea" d={shape([-HALF, TALL, front], [HALF, TALL, front], [HALF, TALL, CORNER], [BEYOND, TALL, CORNER], [BEYOND, TALL, 1], [-far, TALL, 1], [-far, TALL, CORNER], [-HALF, TALL, CORNER])} />
-          <path fill="url(#ground)" d={shape([-HALF, 0, front], [HALF, 0, front], [HALF, 0, CORNER], [BEYOND, 0, CORNER], [BEYOND, 0, 1], [-far, 0, 1], [-far, 0, CORNER], [-HALF, 0, CORNER])} />
+          <path fill={`url(#${id}ground)`} d={shape([-HALF, 0, front], [HALF, 0, front], [HALF, 0, CORNER], [BEYOND, 0, CORNER], [BEYOND, 0, 1], [-far, 0, 1], [-far, 0, CORNER], [-HALF, 0, CORNER])} />
           <path className="end corner" d={shape([-far, 0, 1], [-far, TALL, 1], [BEYOND, TALL, 1], [BEYOND, 0, 1])} />
           <g className="lit">
             <path fill="#fff" d={shape([HALF, TALL, CORNER], [BEYOND, TALL, CORNER], [BEYOND, TALL, 1], [HALF * 0.2, TALL, 1])} />
-            <path fill="url(#ground-lit)" d={shape([HALF, 0, CORNER], [BEYOND, 0, CORNER], [BEYOND, 0, 1], [-far, 0, 1], [-HALF, 0, CORNER + SHADOW])} />
-            <path fill="url(#wall-end)" d={shape([-far, 0, 1], [-far, TALL, 1], [BEYOND, TALL, 1], [BEYOND, 0, 1])} />
+            <path fill={`url(#${id}ground-lit)`} d={shape([HALF, 0, CORNER], [BEYOND, 0, CORNER], [BEYOND, 0, 1], [-far, 0, 1], [-HALF, 0, CORNER + SHADOW])} />
+            <path fill={`url(#${id}wall-end)`} d={shape([-far, 0, 1], [-far, TALL, 1], [BEYOND, TALL, 1], [BEYOND, 0, 1])} />
           </g>
           {others.isStraight && (
             <>
@@ -147,9 +148,9 @@ export function Hallway({ doors, ahead, others, length, blockedAt, isLeft, isDar
               <path className="end" d={shape([-HALF, 0, FURTHER], [-HALF, TALL, FURTHER], [HALF, TALL, FURTHER], [HALF, 0, FURTHER])} />
             </>
           )}
-          <path fill={turn === 1 ? "url(#wall-left)" : "url(#wall-right)"} d={wall(-1, front, others.isAcross ? CORNER : 1)} />
+          <path fill={`url(#${id}wall-${turn === 1 ? "left" : "right"})`} d={wall(-1, front, others.isAcross ? CORNER : 1)} />
           <path className="line" d={shape([-LINE, 0, front], [LINE, 0, front], [LINE, 0, BEND[0]], [BEYOND, 0, BEND[0]], [BEYOND, 0, BEND[1]], [-LINE, 0, BEND[1]])} />
-          <path fill="url(#wall-near)" d={wall(1, front, CORNER)} />
+          <path fill={`url(#${id}wall-near)`} d={wall(1, front, CORNER)} />
         </g>
       )}
       {/* Where the walls meet the floor. */}
@@ -203,15 +204,16 @@ function Stairs({ left, right, top, floor }: { left: number; right: number; top:
 }
 
 function Barrier({ left, right, top, floor }: { left: number; right: number; top: number; floor: number }) {
+  const stripes = useId();
   const high = (floor - top) * 0.36;
   return (
     <g className="barrier" style={{ transformOrigin: `0 ${floor}px` }}>
-      <pattern id="stripes" width={16} height={16} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <pattern id={stripes} width={16} height={16} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <rect width={16} height={16} fill="#fff" />
         <rect width={8} height={16} fill="var(--blocked)" />
       </pattern>
       <path d={`M${left + 9} ${top}V${floor}M${right - 9} ${top}V${floor}`} stroke="var(--blocked)" strokeWidth={4} />
-      <rect x={left} y={top} width={right - left} height={high} fill="url(#stripes)" stroke="var(--blocked)" strokeWidth={1.5} />
+      <rect x={left} y={top} width={right - left} height={high} fill={`url(#${stripes})`} stroke="var(--blocked)" strokeWidth={1.5} />
     </g>
   );
 }

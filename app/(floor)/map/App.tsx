@@ -2,12 +2,14 @@
 
 import { type CSSProperties, useMemo, useRef } from "react";
 import { useAloud } from "@/components/Aloud";
-import { Logo, Tag } from "@/components/daylight/parts";
+import { Logo, shutName, Tag } from "@/components/daylight/parts";
+import { besideDoor, onPhoto, photoLight } from "@/components/daylight/photoLight";
 import { useBoxes, usePixel } from "@/components/daylight/useBoxes";
 import { useCut } from "@/components/daylight/useCut";
 import { type ExitName, exitLamps, useExitLight, useOrder } from "@/components/daylight/useExitLight";
+import { GATE_ORDER, useGate } from "@/components/daylight/useGate";
 import { useSweep } from "@/components/daylight/useSweep";
-import { Beams, type Lamp, type Order, Spill, type Spot, Wall } from "@/components/daylight/Wall";
+import { Beams, type Lamp, type Order, Spill, Wall } from "@/components/daylight/Wall";
 import { Floor, type FloorHandle } from "@/components/Floor";
 import { useIsFlat } from "@/components/FloorTheater";
 import { useAddress, useOpenMap, useSession } from "@/components/MapSession";
@@ -17,11 +19,10 @@ import { useFloorScreen } from "@/components/useFloorScreen";
 import { useSkip } from "@/components/useSkip";
 import { WaysIn } from "@/components/WaysIn";
 import { aloud, stepAloud } from "@/lib/aloud";
-import { angleTo, beamFrom, cornersOf, degrees, doorOf, grow, type Strip, stripAt } from "@/lib/daylight/beam";
+import { angleTo, degrees, grow, stripAt } from "@/lib/daylight/beam";
 import { directionsOf } from "@/lib/directions";
 import { photoBox } from "@/lib/floor/camera";
 import { boxOf, lightFrom } from "@/lib/floor/light";
-import type { FloorSign } from "@/lib/floor/signs";
 import { toPixels } from "@/lib/floor/straighten";
 import type { Rect, XY } from "@/lib/floor/types";
 import type { OpenMap } from "@/lib/reading/session";
@@ -34,7 +35,6 @@ import { Trouble } from "./Trouble";
 const SLOW_MS = 60_000;
 const TILT = 0.58;
 const VIEW = { tilt: TILT };
-const AROUND = 1.02; // The light on the map is a little bigger than the map.
 const LONG = 2; // A building that is more than twice as long as it's deep has smaller doorways. In a big one they'd cover its rooms.
 
 export function App() {
@@ -52,15 +52,11 @@ export function App() {
 
 /** An open door, and everything that gets a map in stands in its light. While a photo is being opened, it's only ajar. */
 function Start({ isTaking }: { isTaking: boolean }) {
-  const p = usePixel() ?? 1;
-  const [[gate], holdGate] = useBoxes();
-  const [words, holdWords] = useBoxes();
-  const lit = words.map((place) => grow(place, 26 * p));
-  const beam = gate && lit.length > 0 ? beamFrom(doorOf(gate, lit), lit, p) : null;
+  const { holdGate, holdWords, lamps } = useGate(!isTaking);
   return (
     <main className="page app" data-stage="start" style={{ "--turn": "20deg", "--turn-low": "40deg", "--flow": "0deg" } as CSSProperties}>
       <div className="wall" />
-      <Wall lamps={[{ name: "start", beam, isOpen: !isTaking }]} order={START} />
+      <Wall lamps={lamps} order={GATE_ORDER} />
       <header className="header"><Logo /></header>
       <span ref={holdGate} className="doorway ajar" data-open={isTaking ? undefined : "wide"} aria-hidden><i /></span>
       <div ref={holdWords} className="ways-in">
@@ -70,7 +66,6 @@ function Start({ isTaking }: { isTaking: boolean }) {
     </main>
   );
 }
-const START: Order = { now: "start", before: "nothing" };
 
 /** On a phone, a photo needs a moment before it can be sent. */
 function Taking() {
@@ -129,20 +124,15 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
   // The reading: a door is ajar, and its light goes over the photo. Once the map is found, it opens to exactly that shape.
   const photoAt = slot ? photoBox(photo.size, slot) : null;
   const mapPart = arrived.parts.find(({ kind }) => kind === "map");
-  const corners = photoAt && mapPart ? around(mapPart.where.map((point) => on(photoAt, toPixels(point, photo.size), photo.size.width))) : null;
-  const wedge = ajar && corners ? [{ x: ajar.x + ajar.width, y: ajar.y }, corners[0], corners[3], { x: ajar.x + ajar.width, y: ajar.y + ajar.height }] : undefined;
+  const corners = photoAt && mapPart ? mapPart.where.map((point) => onPhoto(photoAt, toPixels(point, photo.size), photo.size.width)) : null;
   const isWhole = (isReading && reading.step === "done") || (stage === "building" && screen.isPhotoShown); // 3D takes over in full light.
-  const strip = photoAt && ajar ? stripAt(photoAt, ajar, mapPart?.at ?? arrived.now) : null;
-  const spot: Spot | null = photoAt && strip && {
-    ...opened(isWhole || !corners ? cornersOf(grow(photoAt, 14 * p)) : corners, strip),
-    isOpen: isWhole || (isReading && corners !== null),
-  };
+  const light = photoAt && ajar ? photoLight({ photoAt, ajar, map: corners, strip: stripAt(photoAt, ajar, mapPart?.at ?? arrived.now), isWhole, isReading, p }) : null;
 
   const now = stage === "floor" ? exit : "strip";
   const order = useOrder(now);
   const lamps: Lamp[] = [
     ...exitLamps(beams, stage === "floor" && !isDark ? exit : null),
-    { name: "wide", beam: corners && ajar ? beamFrom(doorOf(ajar, [boxOf(corners)]), [boxOf(corners)], p) : null, isOpen: isReading && corners !== null, within: wedge },
+    ...(light ? [light.wide] : []),
   ];
   const cut = (map.sample?.cut ?? 0) * (photoAt?.height ?? 0);
   const style = photoAt && ajar && stage !== "floor" ? { "--turn": degrees(angleTo(middleOf(ajar), middleOf(photoAt))), "--flow": "0deg" } as CSSProperties : turns;
@@ -155,7 +145,7 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
       <div className="wall" />
       {reading.error ? <Wall lamps={[]} order={order} /> : (
         <>
-          <Wall lamps={lamps} order={order} spot={stage === "floor" ? null : spot} photo={photoAt && stage !== "floor" ? { ...photoAt, y: photoAt.y + cut, height: photoAt.height - cut } : null} isDim={screen.isPhotoShown}>
+          <Wall lamps={lamps} order={order} spot={stage === "floor" ? null : light?.spot} photo={photoAt && stage !== "floor" ? { ...photoAt, y: photoAt.y + cut, height: photoAt.height - cut } : null} isDim={screen.isPhotoShown}>
             {photoAt && ajar && isReading && <Sweep photoAt={photoAt} ajar={ajar} began={map.began} isOpen={!corners && !isWhole} order={order} />}
           </Wall>
           <Spill lamps={lamps.slice(0, 2)} order={order} isGone={screen.isFlat || screen.isTurned} />
@@ -181,30 +171,8 @@ function Opened({ map, newMap }: { map: OpenMap; newMap(): void }) {
 /** In a component of its own, because it changes with every picture and the page around it doesn't. */
 function Sweep({ photoAt, ajar, began, isOpen, order }: { photoAt: Rect; ajar: Rect; began: number; isOpen: boolean; order: Order }) {
   const { beam } = stripAt(photoAt, ajar, useSweep(began, isOpen));
-  const right = ajar.x + ajar.width - 4;
-  return <Beams lamps={[{ name: "strip", beam, isOpen, within: cornersOf({ x: right, y: 0, width: 2 * photoAt.width + photoAt.x, height: 3 * photoAt.height + photoAt.y }) }]} order={order} />;
+  return <Beams lamps={[{ name: "strip", beam, isOpen, within: besideDoor(ajar, photoAt) }]} order={order} />;
 }
-
-/** Without any way out, the signs on the floor have no letters. But the words below still call them Exit A and Exit B, so they do too. */
-const shutName = ({ id, letter }: FloorSign, { a, b }: { a: { destination: { id: string } } | null; b: { destination: { id: string } } | null }) =>
-  letter ? null : id === a?.destination.id ? "Exit A" : id === b?.destination.id ? "Exit B" : null;
 
 const middleOf = ({ x, y, width, height }: Rect): XY => ({ x: x + width / 2, y: y + height / 2 });
-const on = ({ x, y, width }: Rect, point: XY, whole: number): XY => ({ x: x + (point.x * width) / whole, y: y + (point.y * width) / whole });
 const isLong = (outline: XY[]) => boxOf(outline).width > LONG * boxOf(outline).height;
-
-function around(corners: XY[]): XY[] {
-  const middle = { x: corners.reduce((sum, { x }) => sum + x, 0) / corners.length, y: corners.reduce((sum, { y }) => sum + y, 0) / corners.length };
-  return corners.map(({ x, y }) => ({ x: middle.x + (x - middle.x) * AROUND, y: middle.y + (y - middle.y) * AROUND }));
-}
-
-/** Any shape with four corners, and the slit it opens from: where the strip of light crosses it. */
-function opened(shape: XY[], { angle, post }: Strip): Pick<Spot, "shape" | "slit"> {
-  return {
-    shape,
-    slit: shape.map((corner) => {
-      const along = (corner.x - post.x) * Math.cos(angle) + (corner.y - post.y) * Math.sin(angle);
-      return { x: post.x + along * Math.cos(angle), y: post.y + along * Math.sin(angle) };
-    }),
-  };
-}
